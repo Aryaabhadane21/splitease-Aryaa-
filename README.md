@@ -1,5 +1,7 @@
 # SplitEasy - Full Stack MERN Expense Sharing App
 
+Deployment Link: https://splitease-aryaa.vercel.app/
+
 SplitEasy is an expense-sharing application built for the **CodGen Virtual Internship Program (MERN Full Stack Track)**. 
 
 * **Week 1:** Responsive React Frontend (Vite)
@@ -8,6 +10,7 @@ SplitEasy is an expense-sharing application built for the **CodGen Virtual Inter
 All members and expenses are stored in **MongoDB** and persist across page refreshes.
 
 ---
+
 
 ## 📁 Repository Structure
 
