@@ -26,6 +26,18 @@ app.use(express.json());
 app.use('/api/people', peopleRoutes);
 app.use('/api/expenses', expensesRoutes);
 
+// Root route
+app.get('/', (req, res) => {
+  res.status(200).json({
+    message: '🚀 SplitEasy API server is running!',
+    health: '/api/health',
+    endpoints: {
+      people: '/api/people',
+      expenses: '/api/expenses',
+    },
+  });
+});
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.status(200).json({
