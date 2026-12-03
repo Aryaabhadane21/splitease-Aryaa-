@@ -5,13 +5,13 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import peopleRoutes from './routes/people.js';
-import expensesRoutes from './routes/expenses.js';
+import authRoutes from './routes/auth.js';
+import groupRoutes from './routes/groups.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load .env from current directory or parent directory
+// Load .env
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
 const app = express();
@@ -23,8 +23,8 @@ app.use(cors());
 app.use(express.json());
 
 // Routes
-app.use('/api/people', peopleRoutes);
-app.use('/api/expenses', expensesRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/groups', groupRoutes);
 
 // Root route
 app.get('/', (req, res) => {
@@ -32,8 +32,8 @@ app.get('/', (req, res) => {
     message: '🚀 SplitEasy API server is running!',
     health: '/api/health',
     endpoints: {
-      people: '/api/people',
-      expenses: '/api/expenses',
+      auth: '/api/auth',
+      groups: '/api/groups',
     },
   });
 });
@@ -64,8 +64,6 @@ async function startServer() {
     });
   } catch (error) {
     console.error('❌ Failed to connect to MongoDB:', error.message);
-    console.error('Please verify your MONGO_URI in server/.env');
-    // Start HTTP server anyway so API returns clear database connection error instead of failing outright
     app.listen(PORT, () => {
       console.log(`⚠️ SplitEasy API server running on port ${PORT} (Database offline)`);
     });

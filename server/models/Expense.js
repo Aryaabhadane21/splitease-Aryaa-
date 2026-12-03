@@ -2,6 +2,11 @@ import mongoose from 'mongoose';
 
 const expenseSchema = new mongoose.Schema(
   {
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group',
+      required: [true, 'Group reference is required'],
+    },
     description: {
       type: String,
       required: [true, 'Description is required'],

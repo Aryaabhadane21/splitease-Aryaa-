@@ -9,47 +9,65 @@ import {
   ArrowDownLeft,
   CheckCircle2,
   Sparkles,
-  HelpCircle,
-  RefreshCw,
+  LogOut,
+  LogIn,
+  UserPlus,
   Coins,
   AlertCircle,
   Edit2,
   Calendar,
   X,
   Save,
-  Check
+  ArrowLeft,
+  FolderPlus,
+  Layers,
+  RefreshCw,
+  User
 } from 'lucide-react';
 
 const API_BASE = '/api';
 
-const THEMES = [
-  { id: 'trip', label: 'Goa Trip 🏖️', icon: '🏖️' },
-  { id: 'hostel', label: 'Hostel Room 🏢', icon: '🏢' },
-  { id: 'rent', label: 'Flat Rent & Bills 🏠', icon: '🏠' },
-  { id: 'party', label: 'Weekend Party 🎉', icon: '🎉' },
-];
-
 export default function App() {
-  const [theme, setTheme] = useState(THEMES[0].id);
+  // --- AUTHENTICATION STATE ---
+  const [token, setToken] = useState(() => localStorage.getItem('spliteasy_token') || '');
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('spliteasy_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
 
-  // Database-backed states (Array of objects with _id)
-  const [people, setPeople] = useState([]);
+  const [authMode, setAuthMode] = useState('login'); // 'login' or 'register'
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // --- GROUPS STATE ---
+  const [groups, setGroups] = useState([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [activeGroup, setActiveGroup] = useState(null); // When null: group dashboard, else expense view
+
+  // Create Group Form
+  const [newGroupName, setNewGroupName] = useState('');
+  const [memberInputs, setMemberInputs] = useState(['Aman', 'Riya', 'Karan']);
+  const [createGroupError, setCreateGroupError] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // --- EXPENSES STATE (for activeGroup) ---
   const [expenses, setExpenses] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [serverError, setServerError] = useState('');
+  const [expensesLoading, setExpensesLoading] = useState(false);
+  const [expenseError, setExpenseError] = useState('');
 
-  // Add person form
-  const [newPersonName, setNewPersonName] = useState('');
-  const [personError, setPersonError] = useState('');
-  const [addingPerson, setAddingPerson] = useState(false);
-
-  // Add expense form
+  // Add Expense Form
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [paidBy, setPaidBy] = useState('');
   const [sharedBy, setSharedBy] = useState([]);
-  const [customSplitEnabled, setCustomSplitEnabled] = useState(false);
-  const [formError, setFormError] = useState('');
+  const [customSplit, setCustomSplit] = useState(false);
   const [addingExpense, setAddingExpense] = useState(false);
 
   // Edit Expense (Stretch Goal)
@@ -58,614 +76,895 @@ export default function App() {
   const [editAmount, setEditAmount] = useState('');
   const [editPaidBy, setEditPaidBy] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
-  const [editError, setEditError] = useState('');
 
-  // Postman / API Client Simulator Modal
-  const [showPostman, setShowPostman] = useState(false);
-  const [postmanMethod, setPostmanMethod] = useState('POST');
-  const [postmanEndpoint, setPostmanEndpoint] = useState('/api/expenses');
-  const [postmanBody, setPostmanBody] = useState(
-    JSON.stringify({ description: 'Dinner', amount: 900, paidBy: 'Aman' }, null, 2)
-  );
-  const [postmanResponse, setPostmanResponse] = useState(null);
-  const [postmanStatus, setPostmanStatus] = useState(null);
-  const [postmanLoading, setPostmanLoading] = useState(false);
-
-  const handleSendPostman = async () => {
-    try {
-      setPostmanLoading(true);
-      setPostmanResponse(null);
-      setPostmanStatus(null);
-
-      const options = {
-        method: postmanMethod,
-        headers: { 'Content-Type': 'application/json' },
-      };
-
-      if (postmanMethod !== 'GET' && postmanMethod !== 'DELETE') {
-        options.body = postmanBody;
-      }
-
-      const res = await fetch(postmanEndpoint, options);
-      setPostmanStatus(`${res.status} ${res.statusText}`);
-      const data = await res.json();
-      setPostmanResponse(data);
-
-      // Refresh app data so change is immediately visible
-      fetchData();
-    } catch (err) {
-      setPostmanStatus('500 Error');
-      setPostmanResponse({ error: err.message });
-    } finally {
-      setPostmanLoading(false);
-    }
+  // --- LOGOUT HELPER ---
+  const handleLogout = () => {
+    localStorage.removeItem('spliteasy_token');
+    localStorage.removeItem('spliteasy_user');
+    setToken('');
+    setCurrentUser(null);
+    setGroups([]);
+    setActiveGroup(null);
+    setExpenses([]);
   };
 
-  // 1. Initial Load: Fetch People & Expenses from Express API
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setServerError('');
+  // Helper for authenticated requests with auto-logout on 401
+  const authFetch = async (url, options = {}) => {
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    };
 
-      const [peopleRes, expensesRes] = await Promise.all([
-        fetch(`${API_BASE}/people`),
-        fetch(`${API_BASE}/expenses`),
-      ]);
-
-      if (!peopleRes.ok) throw new Error(`Failed to load members (${peopleRes.status})`);
-      if (!expensesRes.ok) throw new Error(`Failed to load expenses (${expensesRes.status})`);
-
-      const peopleData = await peopleRes.json();
-      const expensesData = await expensesRes.json();
-
-      setPeople(peopleData);
-      setExpenses(expensesData);
-
-      if (peopleData.length > 0) {
-        setPaidBy((prev) => (prev && peopleData.some((p) => p.name === prev) ? prev : peopleData[0].name));
-        setSharedBy(peopleData.map((p) => p.name));
-      }
-    } catch (err) {
-      console.error('API Error:', err);
-      setServerError('Cannot connect to the SplitEasy server. Make sure the backend is running on port 5001.');
-    } finally {
-      setLoading(false);
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      handleLogout();
+      throw new Error('Session expired. Please log in again.');
     }
+    return res;
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  // Sync paidBy and sharedBy whenever people list updates
-  useEffect(() => {
-    if (people.length > 0) {
-      if (!people.some((p) => p.name === paidBy)) {
-        setPaidBy(people[0].name);
-      }
-      setSharedBy((prev) => {
-        const valid = prev.filter((name) => people.some((p) => p.name === name));
-        return valid.length > 0 ? valid : people.map((p) => p.name);
-      });
-    } else {
-      setPaidBy('');
-      setSharedBy([]);
-    }
-  }, [people]);
-
-  // 2. Add Person (POST /api/people)
-  const handleAddPerson = async (e) => {
-    e?.preventDefault();
-    setPersonError('');
-    const trimmed = newPersonName.trim();
-    if (!trimmed) return;
-
-    if (people.length >= 6) {
-      setPersonError('Maximum 6 people allowed for this group.');
-      return;
-    }
-
-    try {
-      setAddingPerson(true);
-      const res = await fetch(`${API_BASE}/people`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmed }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setPersonError(data.error || 'Failed to add member');
-        return;
-      }
-
-      setPeople((prev) => [...prev, data]);
-      setNewPersonName('');
-    } catch (err) {
-      setPersonError('Server connection error. Please try again.');
-    } finally {
-      setAddingPerson(false);
-    }
-  };
-
-  // 3. Remove Person (DELETE /api/people/:id)
-  const handleRemovePerson = async (person) => {
-    if (people.length <= 2) {
-      setPersonError('At least 2 people are required to split expenses.');
-      return;
-    }
-
-    const hasExpenses = expenses.some(
-      (exp) => exp.paidBy === person.name || (exp.sharedBy && exp.sharedBy.includes(person.name))
-    );
-    if (hasExpenses) {
-      if (
-        !window.confirm(
-          `Removing "${person.name}" will also delete all their expenses (cascade delete). Continue?`
-        )
-      ) {
-        return;
-      }
-    }
-
-    try {
-      const res = await fetch(`${API_BASE}/people/${person._id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.error || 'Failed to delete member');
-        return;
-      }
-
-      // Remove person from state & filter out their expenses
-      setPeople((prev) => prev.filter((p) => p._id !== person._id));
-      setExpenses((prev) => prev.filter((e) => e.paidBy !== person.name));
-      setPersonError('');
-    } catch (err) {
-      alert('Error deleting person from server.');
-    }
-  };
-
-  // 4. Add Expense (POST /api/expenses)
-  const handleAddExpense = async (e) => {
+  // --- 1. AUTH HANDLERS ---
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    setFormError('');
-
-    const parsedAmount = parseFloat(amount);
-    if (!description.trim()) {
-      setFormError('Please enter an expense description.');
-      return;
-    }
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setFormError('Please enter a valid amount greater than 0.');
-      return;
-    }
-    if (!paidBy) {
-      setFormError('Please select who paid for this expense.');
-      return;
-    }
-
-    const splitPeople = customSplitEnabled && sharedBy.length > 0 ? sharedBy : people.map((p) => p.name);
+    setAuthError('');
+    setAuthLoading(true);
 
     try {
-      setAddingExpense(true);
-      const res = await fetch(`${API_BASE}/expenses`, {
+      const endpoint = authMode === 'login' ? `${API_BASE}/auth/login` : `${API_BASE}/auth/register`;
+      const body = authMode === 'login'
+        ? { email: authEmail, password: authPassword }
+        : { name: authName, email: authEmail, password: authPassword };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Authentication failed');
+        return;
+      }
+
+      // Save token and user
+      localStorage.setItem('spliteasy_token', data.token);
+      localStorage.setItem('spliteasy_user', JSON.stringify(data.user));
+      setToken(data.token);
+      setCurrentUser(data.user);
+      setAuthPassword('');
+      setAuthError('');
+    } catch (err) {
+      setAuthError('Connection error: ' + err.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Quick fill helper for demo/testing
+  const fillDemoAccount = (accType) => {
+    if (accType === 'aryaa') {
+      setAuthEmail('aryaa@example.com');
+      setAuthPassword('password123');
+      setAuthName('Aryaa Bhadane');
+    } else {
+      setAuthEmail('bob@example.com');
+      setAuthPassword('password456');
+      setAuthName('Bob Smith');
+    }
+  };
+
+  // --- 2. FETCH GROUPS ---
+  const fetchGroups = async () => {
+    if (!token) return;
+    try {
+      setGroupsLoading(true);
+      const res = await authFetch(`${API_BASE}/groups`);
+      if (res.ok) {
+        const data = await res.json();
+        setGroups(data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setGroupsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      fetchGroups();
+    }
+  }, [token]);
+
+  // --- 3. CREATE GROUP ---
+  const handleAddMemberSlot = () => {
+    if (memberInputs.length < 6) {
+      setMemberInputs([...memberInputs, '']);
+    }
+  };
+
+  const handleMemberChange = (index, value) => {
+    const updated = [...memberInputs];
+    updated[index] = value;
+    setMemberInputs(updated);
+  };
+
+  const handleRemoveMemberSlot = (index) => {
+    if (memberInputs.length > 2) {
+      setMemberInputs(memberInputs.filter((_, i) => i !== index));
+    }
+  };
+
+  const handleCreateGroup = async (e) => {
+    e.preventDefault();
+    setCreateGroupError('');
+
+    const cleanedMembers = memberInputs.map((m) => m.trim()).filter(Boolean);
+    if (!newGroupName.trim()) {
+      setCreateGroupError('Group name is required.');
+      return;
+    }
+    if (cleanedMembers.length < 2 || cleanedMembers.length > 6) {
+      setCreateGroupError('A group must have between 2 and 6 members.');
+      return;
+    }
+
+    try {
+      setCreatingGroup(true);
+      const res = await authFetch(`${API_BASE}/groups`, {
+        method: 'POST',
         body: JSON.stringify({
-          description: description.trim(),
-          amount: parsedAmount,
-          paidBy,
-          sharedBy: splitPeople,
+          name: newGroupName.trim(),
+          members: cleanedMembers,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setFormError(data.error || 'Failed to add expense.');
+        setCreateGroupError(data.error || 'Failed to create group');
         return;
       }
 
-      // Prepend newly added expense
-      setExpenses((prev) => [data, ...prev]);
+      setGroups([data, ...groups]);
+      setNewGroupName('');
+      setMemberInputs(['Aman', 'Riya', 'Karan']);
+    } catch (err) {
+      setCreateGroupError(err.message);
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  // Delete Group (Cascade)
+  const handleDeleteGroup = async (groupId, e) => {
+    e.stopPropagation();
+    if (!window.confirm('Are you sure you want to delete this group and all its expenses?')) {
+      return;
+    }
+
+    try {
+      const res = await authFetch(`${API_BASE}/groups/${groupId}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setGroups(groups.filter((g) => g._id !== groupId));
+        if (activeGroup && activeGroup._id === groupId) {
+          setActiveGroup(null);
+        }
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  // Quick Seed Group (Goa Trip) for evaluation
+  const handleSeedSampleGroup = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/groups`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Goa Vacation 🏖️',
+          members: ['Aman', 'Riya', 'Karan'],
+        }),
+      });
+
+      const groupData = await res.json();
+      if (res.ok) {
+        // Add sample expenses
+        await authFetch(`${API_BASE}/groups/${groupData._id}/expenses`, {
+          method: 'POST',
+          body: JSON.stringify({
+            description: 'Beach Shack Dinner',
+            amount: 900,
+            paidBy: 'Aman',
+            sharedBy: ['Aman', 'Riya', 'Karan'],
+          }),
+        });
+
+        await authFetch(`${API_BASE}/groups/${groupData._id}/expenses`, {
+          method: 'POST',
+          body: JSON.stringify({
+            description: 'Snacks & Beverages',
+            amount: 300,
+            paidBy: 'Riya',
+            sharedBy: ['Aman', 'Riya', 'Karan'],
+          }),
+        });
+
+        setGroups([groupData, ...groups]);
+        handleOpenGroup(groupData);
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  // --- 4. OPEN GROUP & FETCH GROUP EXPENSES ---
+  const handleOpenGroup = async (group) => {
+    setActiveGroup(group);
+    setPaidBy(group.members[0] || '');
+    setSharedBy(group.members);
+    setCustomSplit(false);
+
+    try {
+      setExpensesLoading(true);
+      setExpenseError('');
+      const res = await authFetch(`${API_BASE}/groups/${group._id}/expenses`);
+      if (res.ok) {
+        const data = await res.json();
+        setExpenses(data);
+      } else {
+        const err = await res.json();
+        setExpenseError(err.error || 'Failed to load expenses');
+      }
+    } catch (err) {
+      setExpenseError(err.message);
+    } finally {
+      setExpensesLoading(false);
+    }
+  };
+
+  // --- 5. ADD EXPENSE TO GROUP ---
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    if (!activeGroup) return;
+
+    const parsedAmt = parseFloat(amount);
+    if (!description.trim()) {
+      alert('Please enter an expense description.');
+      return;
+    }
+    if (isNaN(parsedAmt) || parsedAmt <= 0) {
+      alert('Please enter a valid amount > 0.');
+      return;
+    }
+
+    try {
+      setAddingExpense(true);
+      const res = await authFetch(`${API_BASE}/groups/${activeGroup._id}/expenses`, {
+        method: 'POST',
+        body: JSON.stringify({
+          description: description.trim(),
+          amount: parsedAmt,
+          paidBy,
+          sharedBy: customSplit ? sharedBy : activeGroup.members,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to add expense');
+        return;
+      }
+
+      setExpenses([data, ...expenses]);
       setDescription('');
       setAmount('');
-      setFormError('');
     } catch (err) {
-      setFormError('Could not save expense to database.');
+      alert(err.message);
     } finally {
       setAddingExpense(false);
     }
   };
 
-  // 5. Delete Expense (DELETE /api/expenses/:id)
-  const handleDeleteExpense = async (id) => {
+  // Delete Expense
+  const handleDeleteExpense = async (expenseId) => {
+    if (!activeGroup) return;
     try {
-      const res = await fetch(`${API_BASE}/expenses/${id}`, {
+      const res = await authFetch(`${API_BASE}/groups/${activeGroup._id}/expenses/${expenseId}`, {
         method: 'DELETE',
       });
-      if (!res.ok) {
-        const data = await res.json();
-        alert(data.error || 'Failed to delete expense.');
-        return;
+      if (res.ok) {
+        setExpenses(expenses.filter((e) => e._id !== expenseId));
       }
-      setExpenses((prev) => prev.filter((e) => e._id !== id));
     } catch (err) {
-      alert('Failed to connect to server to delete expense.');
+      alert(err.message);
     }
   };
 
-  // 6. Stretch Goal: Open Edit Expense Modal
+  // Edit Expense (PUT)
   const startEditExpense = (expense) => {
     setEditingExpense(expense);
     setEditDesc(expense.description);
     setEditAmount(expense.amount.toString());
     setEditPaidBy(expense.paidBy);
-    setEditError('');
   };
 
-  // 7. Stretch Goal: Save Edited Expense (PUT /api/expenses/:id)
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editingExpense) return;
-    setEditError('');
-
-    const parsedAmt = parseFloat(editAmount);
-    if (!editDesc.trim()) {
-      setEditError('Description cannot be empty.');
-      return;
-    }
-    if (isNaN(parsedAmt) || parsedAmt <= 0) {
-      setEditError('Amount must be greater than 0.');
-      return;
-    }
+    if (!activeGroup || !editingExpense) return;
 
     try {
       setSavingEdit(true);
-      const res = await fetch(`${API_BASE}/expenses/${editingExpense._id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          description: editDesc.trim(),
-          amount: parsedAmt,
-          paidBy: editPaidBy,
-        }),
-      });
+      const res = await authFetch(
+        `${API_BASE}/groups/${activeGroup._id}/expenses/${editingExpense._id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            description: editDesc.trim(),
+            amount: parseFloat(editAmount),
+            paidBy: editPaidBy,
+          }),
+        }
+      );
 
       const data = await res.json();
       if (!res.ok) {
-        setEditError(data.error || 'Failed to update expense.');
+        alert(data.error || 'Failed to update expense');
         return;
       }
 
-      setExpenses((prev) => prev.map((e) => (e._id === editingExpense._id ? data : e)));
+      setExpenses(expenses.map((e) => (e._id === editingExpense._id ? data : e)));
       setEditingExpense(null);
     } catch (err) {
-      setEditError('Server error while saving changes.');
+      alert(err.message);
     } finally {
       setSavingEdit(false);
     }
   };
 
-  // Helper: Load test scenario into MongoDB Atlas / local DB
-  const handleSeedExample = async () => {
-    try {
-      setLoading(true);
-      setServerError('');
-
-      // Add members if not already present
-      const names = ['Aman', 'Riya', 'Karan'];
-      const currentNames = people.map((p) => p.name);
-
-      for (const name of names) {
-        if (!currentNames.includes(name)) {
-          await fetch(`${API_BASE}/people`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name }),
-          });
-        }
-      }
-
-      // Add the two test expenses: Aman 900 (Dinner), Riya 300 (Snacks)
-      await fetch(`${API_BASE}/expenses`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          description: 'Dinner',
-          amount: 900,
-          paidBy: 'Aman',
-          sharedBy: ['Aman', 'Riya', 'Karan'],
-        }),
-      });
-
-      await fetch(`${API_BASE}/expenses`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          description: 'Snacks',
-          amount: 300,
-          paidBy: 'Riya',
-          sharedBy: ['Aman', 'Riya', 'Karan'],
-        }),
-      });
-
-      await fetchData();
-    } catch (err) {
-      alert('Error loading sample data to server: ' + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Toggle stretch goal split person
-  const toggleSharedPerson = (name) => {
+  // Toggle custom splitter
+  const toggleSplitter = (name) => {
     if (sharedBy.includes(name)) {
-      if (sharedBy.length === 1) return;
-      setSharedBy(sharedBy.filter((p) => p !== name));
+      if (sharedBy.length > 1) {
+        setSharedBy(sharedBy.filter((n) => n !== name));
+      }
     } else {
       setSharedBy([...sharedBy, name]);
     }
   };
 
-  // Core Calculations (Calculated from expenses and people arrays)
-  const { totalSpent, equalSharePerPerson, personBalances } = useMemo(() => {
-    const total = expenses.reduce((acc, curr) => acc + curr.amount, 0);
-    const numPeople = people.length || 1;
-    const share = numPeople > 0 ? total / numPeople : 0;
+  // --- 6. BALANCES & TOTALS DERIVATION ---
+  const { totalSpent, equalShare, balances } = useMemo(() => {
+    if (!activeGroup) return { totalSpent: 0, equalShare: 0, balances: [] };
 
-    const balances = people.map((person) => {
-      const personName = person.name;
+    const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+    const numMembers = activeGroup.members.length || 1;
+    const share = total / numMembers;
 
+    const list = activeGroup.members.map((memberName) => {
       const paid = expenses
-        .filter((exp) => exp.paidBy === personName)
-        .reduce((sum, exp) => sum + exp.amount, 0);
+        .filter((e) => e.paidBy === memberName)
+        .reduce((sum, e) => sum + e.amount, 0);
 
-      const owes = expenses.reduce((sum, exp) => {
-        const splitList = exp.sharedBy && exp.sharedBy.length > 0 ? exp.sharedBy : people.map((p) => p.name);
-        if (splitList.includes(personName)) {
-          return sum + exp.amount / splitList.length;
+      const owes = expenses.reduce((sum, e) => {
+        const splitList = e.sharedBy && e.sharedBy.length > 0 ? e.sharedBy : activeGroup.members;
+        if (splitList.includes(memberName)) {
+          return sum + e.amount / splitList.length;
         }
         return sum;
       }, 0);
 
       return {
-        _id: person._id,
-        name: personName,
+        name: memberName,
         paid,
         share: owes,
         net: paid - owes,
       };
     });
 
-    return {
-      totalSpent: total,
-      equalSharePerPerson: share,
-      personBalances: balances,
-    };
-  }, [expenses, people]);
+    return { totalSpent: total, equalShare: share, balances: list };
+  }, [activeGroup, expenses]);
 
+  // ==========================================
+  // VIEW 1: AUTHENTICATION SCREEN (LOGIN / REGISTER)
+  // ==========================================
+  if (!token) {
+    return (
+      <div className="container" style={{ maxWidth: '440px', marginTop: '3rem' }}>
+        <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+          <div className="logo-icon" style={{ margin: '0 auto 0.75rem', width: '52px', height: '52px', fontSize: '1.8rem' }}>
+            <Coins size={30} />
+          </div>
+          <h1 style={{ fontSize: '1.8rem', fontWeight: 800 }}>SplitEasy</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Week 3: Secure Login & Private Groups</p>
+        </div>
+
+        <div className="card" style={{ padding: '2rem' }}>
+          {/* Tabs */}
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('login'); setAuthError(''); }}
+              style={{
+                flex: 1,
+                padding: '0.6rem',
+                background: 'none',
+                border: 'none',
+                borderBottom: authMode === 'login' ? '2px solid var(--primary)' : '2px solid transparent',
+                fontWeight: authMode === 'login' ? 700 : 500,
+                color: authMode === 'login' ? 'var(--primary)' : 'var(--text-muted)',
+                cursor: 'pointer',
+              }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('register'); setAuthError(''); }}
+              style={{
+                flex: 1,
+                padding: '0.6rem',
+                background: 'none',
+                border: 'none',
+                borderBottom: authMode === 'register' ? '2px solid var(--primary)' : '2px solid transparent',
+                fontWeight: authMode === 'register' ? 700 : 500,
+                color: authMode === 'register' ? 'var(--primary)' : 'var(--text-muted)',
+                cursor: 'pointer',
+              }}
+            >
+              Create Account
+            </button>
+          </div>
+
+          {authError && (
+            <div className="alert-box" style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b', marginBottom: '1rem' }}>
+              <AlertCircle size={16} />
+              <div style={{ fontSize: '0.85rem' }}>{authError}</div>
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit}>
+            {authMode === 'register' && (
+              <div className="form-group">
+                <label className="form-label">Full Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Aryaa Bhadane"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  className="input-text"
+                  style={{ width: '100%' }}
+                  required
+                />
+              </div>
+            )}
+
+            <div className="form-group">
+              <label className="form-label">Email Address</label>
+              <input
+                type="email"
+                placeholder="name@example.com"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                className="input-text"
+                style={{ width: '100%' }}
+                required
+              />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+              <label className="form-label">Password</label>
+              <input
+                type="password"
+                placeholder="Minimum 6 characters"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                className="input-text"
+                style={{ width: '100%' }}
+                minLength={6}
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="btn-primary"
+              style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem' }}
+            >
+              {authLoading ? 'Please wait...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
+            </button>
+          </form>
+
+          {/* Quick Demo Pre-fills */}
+          <div style={{ marginTop: '1.5rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem', textAlign: 'center' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quick Demo Logins:</span>
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => fillDemoAccount('aryaa')}
+                className="btn-demo"
+              >
+                Aryaa (User 1)
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemoAccount('bob')}
+                className="btn-demo"
+              >
+                Bob (User 2)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // VIEW 2: LOGGED IN USER EXPERIENCE
+  // ==========================================
   return (
     <div className="container">
-      {/* App Header */}
-      <header className="app-header">
+      {/* Top Navbar */}
+      <header className="app-header" style={{ marginBottom: '1.5rem' }}>
         <div className="brand-wrapper">
           <div className="logo-area">
             <div className="logo-icon">
-              <Coins size={26} />
+              <Coins size={24} />
             </div>
             <div>
               <h1 className="logo-title">SplitEasy</h1>
-              <p className="logo-subtitle">Week 2: Full-Stack MERN (Saved to MongoDB)</p>
+              <p className="logo-subtitle">Week 3: Authenticated Private Groups</p>
             </div>
           </div>
 
-          {/* Theme Selector */}
-          <div className="theme-bar">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`theme-btn ${theme === t.id ? 'active' : ''}`}
-                onClick={() => setTheme(t.id)}
+          {/* User profile & Logout */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem' }}>
+              <div
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  background: 'var(--primary-light)',
+                  color: 'var(--primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                }}
               >
-                <span>{t.icon}</span>
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Server Offline Error Banner */}
-        {serverError && (
-          <div className="alert-box" style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}>
-            <AlertCircle size={20} />
-            <div style={{ flex: 1 }}>
-              <strong>Server Error:</strong> {serverError}
+                {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
+              </div>
+              <div>
+                <div style={{ fontWeight: 700 }}>{currentUser?.name}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{currentUser?.email}</div>
+              </div>
             </div>
-            <button onClick={fetchData} className="btn-secondary" style={{ padding: '0.25rem 0.6rem' }}>
-              <RefreshCw size={14} style={{ marginRight: '4px' }} /> Retry
-            </button>
-          </div>
-        )}
 
-        {/* Persistence & Test Banner */}
-        <div className="alert-box">
-          <Sparkles size={18} />
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <strong>Week 2 Database Connected:</strong> All changes survive page reloads!
-            <button onClick={handleSeedExample} className="btn-demo">
-              Load Test Scenario
-            </button>
             <button
-              onClick={() => setShowPostman(true)}
-              className="btn-demo"
-              style={{ background: '#ff6c37', color: 'white', borderColor: '#e05624' }}
+              onClick={handleLogout}
+              className="btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--danger)' }}
+              title="Logout"
             >
-              🚀 Open Postman API Tester
+              <LogOut size={15} />
+              Logout
             </button>
           </div>
-          <button
-            onClick={fetchData}
-            title="Refresh data from server"
-            className="btn-secondary"
-            style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '4px' }}
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            Refresh
-          </button>
         </div>
       </header>
 
-      {/* Loading state indicator */}
-      {loading && people.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem 1rem' }}>
-          <div style={{ fontSize: '1.2rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Connecting to database and loading data...
+      {/* ==================================================== */}
+      {/* SUB-VIEW A: GROUPS DASHBOARD (When no active group) */}
+      {/* ==================================================== */}
+      {!activeGroup ? (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>My Private Groups ({groups.length})</h2>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Only visible to you. Each group holds its own independent expenses.
+              </p>
+            </div>
+
+            <button onClick={handleSeedSampleGroup} className="btn-demo" style={{ background: '#eef2ff', borderColor: 'var(--primary)', color: 'var(--primary)' }}>
+              <Sparkles size={14} style={{ marginRight: '4px' }} /> Quick Seed "Goa Vacation"
+            </button>
           </div>
-        </div>
-      ) : (
-        <div className="app-grid">
-          {/* Left Column: Group Setup & Expense Form */}
-          <div>
-            {/* Card 1: Group Setup (2-6 people) */}
+
+          <div className="app-grid">
+            {/* Create Group Form */}
             <section className="card">
               <div className="card-title">
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Users size={18} color="var(--primary)" />
-                  Group Members ({people.length}/6)
+                  <FolderPlus size={18} color="var(--primary)" />
+                  Create a New Group
                 </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Stored in MongoDB
-                </span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>2 to 6 Members</span>
               </div>
 
-              <form onSubmit={handleAddPerson} className="group-input-row">
-                <input
-                  type="text"
-                  placeholder="Enter friend's name..."
-                  value={newPersonName}
-                  onChange={(e) => setNewPersonName(e.target.value)}
-                  className="input-text"
-                  maxLength={20}
-                  disabled={addingPerson || people.length >= 6}
-                />
-                <button
-                  type="submit"
-                  disabled={addingPerson || people.length >= 6 || !newPersonName.trim()}
-                  className="btn-primary"
-                >
-                  <PlusCircle size={16} />
-                  {addingPerson ? 'Adding...' : 'Add'}
-                </button>
-              </form>
+              <form onSubmit={handleCreateGroup}>
+                <div className="form-group">
+                  <label className="form-label">Group Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Goa Trip, Flat Rent, Weekend Party"
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    className="input-text"
+                    style={{ width: '100%' }}
+                    required
+                  />
+                </div>
 
-              {personError && (
-                <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                  {personError}
-                </p>
-              )}
-
-              <div className="members-list">
-                {people.map((person) => (
-                  <div key={person._id || person.name} className="member-pill">
-                    <span className="member-avatar">{person.name.charAt(0).toUpperCase()}</span>
-                    <span>{person.name}</span>
-                    {people.length > 2 && (
+                <div className="form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                    <label className="form-label" style={{ marginBottom: 0 }}>Group Members ({memberInputs.length}/6)</label>
+                    {memberInputs.length < 6 && (
                       <button
                         type="button"
-                        onClick={() => handleRemovePerson(person)}
-                        className="member-remove-btn"
-                        title={`Remove ${person.name} (and their expenses)`}
+                        onClick={handleAddMemberSlot}
+                        style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
                       >
-                        &times;
+                        + Add Member
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
-              <p className="helper-text">
-                Add 2 to 6 people. Deleting a member also removes their associated expenses.
-              </p>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    {memberInputs.map((member, idx) => (
+                      <div key={idx} style={{ display: 'flex', gap: '0.4rem' }}>
+                        <input
+                          type="text"
+                          placeholder={`Member #${idx + 1}`}
+                          value={member}
+                          onChange={(e) => handleMemberChange(idx, e.target.value)}
+                          className="input-text"
+                          style={{ flex: 1 }}
+                          required
+                        />
+                        {memberInputs.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMemberSlot(idx)}
+                            className="btn-delete"
+                            title="Remove member slot"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {createGroupError && (
+                  <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                    {createGroupError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={creatingGroup}
+                  className="btn-primary"
+                  style={{ width: '100%', marginTop: '0.5rem' }}
+                >
+                  <PlusCircle size={16} />
+                  {creatingGroup ? 'Creating...' : 'Create Group'}
+                </button>
+              </form>
             </section>
 
-            {/* Card 2: Add Expense Form */}
+            {/* List of Existing Groups */}
             <section className="card">
               <div className="card-title">
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Receipt size={18} color="var(--primary)" />
-                  Add an Expense
+                  <Layers size={18} color="var(--primary)" />
+                  Your Groups
                 </span>
+                <button onClick={fetchGroups} className="btn-secondary" style={{ padding: '0.2rem 0.5rem' }}>
+                  <RefreshCw size={13} className={groupsLoading ? 'animate-spin' : ''} />
+                </button>
               </div>
 
-              <form onSubmit={handleAddExpense}>
-                <div className="form-group">
-                  <label className="form-label">Expense Description</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Dinner, Snacks, Uber, Hotel"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="input-text"
-                    style={{ width: '100%' }}
-                    disabled={addingExpense || people.length === 0}
-                  />
+              {groupsLoading && groups.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                  Loading your groups...
+                </div>
+              ) : groups.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-state-icon">📁</div>
+                  <p style={{ fontWeight: 600 }}>No groups found</p>
+                  <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                    Create your first group on the left to start adding expenses!
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {groups.map((g) => (
+                    <div
+                      key={g._id}
+                      onClick={() => handleOpenGroup(g)}
+                      style={{
+                        padding: '1rem',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 'var(--radius-md)',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                        background: 'white',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border-color)')}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div>
+                          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                            {g.name}
+                          </h3>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                            Created: {new Date(g.createdAt).toLocaleDateString()}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteGroup(g._id, e)}
+                          className="btn-delete"
+                          title="Delete group"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+                        {g.members.map((m) => (
+                          <span
+                            key={m}
+                            style={{
+                              background: 'var(--bg-primary)',
+                              border: '1px solid var(--border-color)',
+                              padding: '2px 8px',
+                              borderRadius: '9999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div style={{ marginTop: '0.75rem', textAlign: 'right' }}>
+                        <span style={{ color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 700 }}>
+                          Open Group Expenses &rarr;
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : (
+        /* ==================================================== */
+        /* SUB-VIEW B: INSIDE ACTIVE GROUP EXPENSES            */
+        /* ==================================================== */
+        <div>
+          {/* Back button & Group Header */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <button
+              onClick={() => setActiveGroup(null)}
+              className="btn-secondary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
+            >
+              <ArrowLeft size={16} /> Back to All Groups
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Active Group:</span>
+              <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{activeGroup.name}</strong>
+            </div>
+          </div>
+
+          <div className="app-grid">
+            {/* Left: Members overview & Add Expense Form */}
+            <div>
+              {/* Group Members Pill Box */}
+              <section className="card">
+                <div className="card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Users size={18} color="var(--primary)" />
+                    Group Members ({activeGroup.members.length})
+                  </span>
+                </div>
+                <div className="members-list">
+                  {activeGroup.members.map((person) => (
+                    <div key={person} className="member-pill">
+                      <span className="member-avatar">{person.charAt(0).toUpperCase()}</span>
+                      <span>{person}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Add Expense Form */}
+              <section className="card">
+                <div className="card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Receipt size={18} color="var(--primary)" />
+                    Add Expense to {activeGroup.name}
+                  </span>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Amount (₹)</label>
-                  <input
-                    type="number"
-                    placeholder="0.00"
-                    min="0.01"
-                    step="any"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    className="input-text"
-                    style={{ width: '100%' }}
-                    disabled={addingExpense || people.length === 0}
-                  />
-                </div>
+                <form onSubmit={handleAddExpense}>
+                  <div className="form-group">
+                    <label className="form-label">Expense Description</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Dinner, Snacks, Uber, Resort"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      className="input-text"
+                      style={{ width: '100%' }}
+                      disabled={addingExpense}
+                      required
+                    />
+                  </div>
 
-                <div className="form-group">
-                  <label className="form-label">Paid By</label>
-                  <select
-                    value={paidBy}
-                    onChange={(e) => setPaidBy(e.target.value)}
-                    className="select-box"
-                    disabled={addingExpense || people.length === 0}
-                  >
-                    {people.length === 0 ? (
-                      <option value="">Add members first</option>
-                    ) : (
-                      people.map((p) => (
-                        <option key={p._id || p.name} value={p.name}>
-                          {p.name}
+                  <div className="form-group">
+                    <label className="form-label">Amount (₹)</label>
+                    <input
+                      type="number"
+                      placeholder="0.00"
+                      min="0.01"
+                      step="any"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      className="input-text"
+                      style={{ width: '100%' }}
+                      disabled={addingExpense}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Paid By</label>
+                    <select
+                      value={paidBy}
+                      onChange={(e) => setPaidBy(e.target.value)}
+                      className="select-box"
+                      disabled={addingExpense}
+                    >
+                      {activeGroup.members.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
                         </option>
-                      ))
-                    )}
-                  </select>
-                </div>
+                      ))}
+                    </select>
+                  </div>
 
-                {/* Stretch Goal: Custom split selection */}
-                {people.length > 0 && (
+                  {/* Stretch Goal: Custom split selection */}
                   <div className="stretch-box">
                     <div className="stretch-header">
-                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>
-                        Who Shares This?
-                      </span>
+                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Who Shares This?</span>
                       <span className="stretch-badge">Stretch Goal</span>
                     </div>
                     <div className="split-checkboxes">
-                      {people.map((p) => {
-                        const isSelected = sharedBy.includes(p.name);
+                      {activeGroup.members.map((p) => {
+                        const isSelected = sharedBy.includes(p);
                         return (
                           <span
-                            key={p.name}
+                            key={p}
                             onClick={() => {
-                              setCustomSplitEnabled(true);
-                              toggleSharedPerson(p.name);
+                              setCustomSplit(true);
+                              toggleSplitter(p);
                             }}
                             className={`split-chip ${isSelected ? 'selected' : ''}`}
                           >
@@ -675,7 +974,7 @@ export default function App() {
                               readOnly
                               style={{ pointerEvents: 'none' }}
                             />
-                            {p.name}
+                            {p}
                           </span>
                         );
                       })}
@@ -684,8 +983,8 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setSharedBy(people.map((p) => p.name));
-                          setCustomSplitEnabled(false);
+                          setSharedBy(activeGroup.members);
+                          setCustomSplit(false);
                         }}
                         style={{
                           background: 'none',
@@ -700,71 +999,59 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                )}
 
-                {formError && (
-                  <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                    {formError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={addingExpense || people.length === 0}
-                  className="btn-primary"
-                  style={{ width: '100%' }}
-                >
-                  <PlusCircle size={16} />
-                  {addingExpense ? 'Saving to Database...' : 'Save Expense'}
-                </button>
-              </form>
-            </section>
-          </div>
-
-          {/* Right Column: Totals, Balance View, & Expense List */}
-          <div>
-            {/* Card 3: Totals Summary */}
-            <div className="metrics-grid">
-              <div className="metric-card">
-                <div className="metric-icon">
-                  <Wallet size={24} />
-                </div>
-                <div>
-                  <div className="metric-label">Total Spent</div>
-                  <div className="metric-value">₹{totalSpent.toFixed(2)}</div>
-                </div>
-              </div>
-
-              <div className="metric-card">
-                <div className="metric-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
-                  <Users size={24} />
-                </div>
-                <div>
-                  <div className="metric-label">Equal Share / Person</div>
-                  <div className="metric-value">₹{equalSharePerPerson.toFixed(2)}</div>
-                </div>
-              </div>
+                  <button
+                    type="submit"
+                    disabled={addingExpense}
+                    className="btn-primary"
+                    style={{ width: '100%' }}
+                  >
+                    <PlusCircle size={16} />
+                    {addingExpense ? 'Saving...' : 'Save Expense'}
+                  </button>
+                </form>
+              </section>
             </div>
 
-            {/* Card 4: Balance View */}
-            <section className="card">
-              <div className="card-title">
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Wallet size={18} color="var(--primary)" />
-                  Balance View
-                </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Paid minus share
-                </span>
+            {/* Right: Metrics, Balances, & History */}
+            <div>
+              {/* Metrics */}
+              <div className="metrics-grid">
+                <div className="metric-card">
+                  <div className="metric-icon">
+                    <Wallet size={24} />
+                  </div>
+                  <div>
+                    <div className="metric-label">Group Spent</div>
+                    <div className="metric-value">₹{totalSpent.toFixed(2)}</div>
+                  </div>
+                </div>
+
+                <div className="metric-card">
+                  <div className="metric-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
+                    <Users size={24} />
+                  </div>
+                  <div>
+                    <div className="metric-label">Equal Share / Member</div>
+                    <div className="metric-value">₹{equalShare.toFixed(2)}</div>
+                  </div>
+                </div>
               </div>
 
-              <div className="balances-list">
-                {personBalances.length === 0 ? (
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    Add at least 2 members to view balances.
-                  </p>
-                ) : (
-                  personBalances.map((item) => {
+              {/* Balances View */}
+              <section className="card">
+                <div className="card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Wallet size={18} color="var(--primary)" />
+                    Balance Breakdown
+                  </span>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Paid minus share
+                  </span>
+                </div>
+
+                <div className="balances-list">
+                  {balances.map((item) => {
                     const isPositive = item.net > 0.001;
                     const isNegative = item.net < -0.001;
                     const isSettled = !isPositive && !isNegative;
@@ -778,8 +1065,7 @@ export default function App() {
                           <div>
                             <div className="person-name">{item.name}</div>
                             <div className="person-paid-info">
-                              Paid: <strong>₹{item.paid.toFixed(2)}</strong> • Share: ₹
-                              {item.share.toFixed(2)}
+                              Paid: <strong>₹{item.paid.toFixed(2)}</strong> • Share: ₹{item.share.toFixed(2)}
                             </div>
                           </div>
                         </div>
@@ -791,9 +1077,7 @@ export default function App() {
                                 <ArrowDownLeft size={12} style={{ marginRight: '3px' }} />
                                 Is owed money
                               </span>
-                              <span className="badge-amount positive">
-                                +₹{item.net.toFixed(2)}
-                              </span>
+                              <span className="badge-amount positive">+₹{item.net.toFixed(2)}</span>
                             </>
                           )}
 
@@ -803,9 +1087,7 @@ export default function App() {
                                 <ArrowUpRight size={12} style={{ marginRight: '3px' }} />
                                 Owes money
                               </span>
-                              <span className="badge-amount negative">
-                                -₹{Math.abs(item.net).toFixed(2)}
-                              </span>
+                              <span className="badge-amount negative">-₹{Math.abs(item.net).toFixed(2)}</span>
                             </>
                           )}
 
@@ -821,101 +1103,94 @@ export default function App() {
                         </div>
                       </div>
                     );
-                  })
-                )}
-              </div>
-            </section>
-
-            {/* Card 5: Expense History (with Edit & Delete) */}
-            <section className="card">
-              <div className="card-title">
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Receipt size={18} color="var(--primary)" />
-                  Expense History ({expenses.length})
-                </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Newest first
-                </span>
-              </div>
-
-              {expenses.length === 0 ? (
-                <div className="empty-state">
-                  <div className="empty-state-icon">🧾</div>
-                  <p>No expenses found in database.</p>
-                  <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                    Add an expense using the form to see it persisted!
-                  </p>
-                </div>
-              ) : (
-                <div className="expense-items">
-                  {expenses.map((expense) => {
-                    const formattedDate = expense.date
-                      ? new Date(expense.date).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : 'Recently';
-
-                    return (
-                      <div key={expense._id} className="expense-row">
-                        <div className="expense-info">
-                          <div className="expense-tag-icon">💸</div>
-                          <div>
-                            <div className="expense-desc">{expense.description}</div>
-                            <div className="expense-meta">
-                              <span>
-                                Paid by <span className="payer-highlight">{expense.paidBy}</span>
-                              </span>
-                              <span>•</span>
-                              <span>
-                                Split: {expense.sharedBy?.join(', ') || 'All'}
-                              </span>
-                              <span>•</span>
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                <Calendar size={12} />
-                                {formattedDate}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="expense-actions">
-                          <div className="expense-amount">₹{expense.amount.toFixed(2)}</div>
-                          
-                          {/* Stretch Goal: Edit button (PUT /api/expenses/:id) */}
-                          <button
-                            type="button"
-                            onClick={() => startEditExpense(expense)}
-                            className="btn-delete"
-                            title="Edit expense (PUT route)"
-                            style={{ color: 'var(--primary)' }}
-                          >
-                            <Edit2 size={16} />
-                          </button>
-
-                          {/* Delete button (DELETE /api/expenses/:id) */}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteExpense(expense._id)}
-                            className="btn-delete"
-                            title="Delete expense"
-                          >
-                            <Trash2 size={17} />
-                          </button>
-                        </div>
-                      </div>
-                    );
                   })}
                 </div>
-              )}
-            </section>
+              </section>
+
+              {/* Expense History List */}
+              <section className="card">
+                <div className="card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Receipt size={18} color="var(--primary)" />
+                    Expense History ({expenses.length})
+                  </span>
+                </div>
+
+                {expensesLoading ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    Loading expenses...
+                  </div>
+                ) : expenses.length === 0 ? (
+                  <div className="empty-state">
+                    <div className="empty-state-icon">🧾</div>
+                    <p>No expenses recorded in this group yet.</p>
+                    <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                      Add an expense using the form to see calculations!
+                    </p>
+                  </div>
+                ) : (
+                  <div className="expense-items">
+                    {expenses.map((expense) => {
+                      const formattedDate = expense.date
+                        ? new Date(expense.date).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'Recently';
+
+                      return (
+                        <div key={expense._id} className="expense-row">
+                          <div className="expense-info">
+                            <div className="expense-tag-icon">💸</div>
+                            <div>
+                              <div className="expense-desc">{expense.description}</div>
+                              <div className="expense-meta">
+                                <span>Paid by <span className="payer-highlight">{expense.paidBy}</span></span>
+                                <span>•</span>
+                                <span>Split: {expense.sharedBy?.join(', ') || 'All'}</span>
+                                <span>•</span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                  <Calendar size={12} />
+                                  {formattedDate}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="expense-actions">
+                            <div className="expense-amount">₹{expense.amount.toFixed(2)}</div>
+                            <button
+                              type="button"
+                              onClick={() => startEditExpense(expense)}
+                              className="btn-delete"
+                              title="Edit expense (PUT)"
+                              style={{ color: 'var(--primary)' }}
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExpense(expense._id)}
+                              className="btn-delete"
+                              title="Delete expense"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Stretch Goal: Edit Expense Modal */}
+      {/* Edit Expense Modal (Stretch Goal) */}
       {editingExpense && (
         <div
           style={{
@@ -939,14 +1214,7 @@ export default function App() {
               boxShadow: 'var(--shadow-lg)',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '1rem',
-              }}
-            >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Edit Expense (PUT)</h3>
               <button
                 onClick={() => setEditingExpense(null)}
@@ -965,6 +1233,7 @@ export default function App() {
                   onChange={(e) => setEditDesc(e.target.value)}
                   className="input-text"
                   style={{ width: '100%' }}
+                  required
                 />
               </div>
 
@@ -978,6 +1247,7 @@ export default function App() {
                   onChange={(e) => setEditAmount(e.target.value)}
                   className="input-text"
                   style={{ width: '100%' }}
+                  required
                 />
               </div>
 
@@ -988,19 +1258,13 @@ export default function App() {
                   onChange={(e) => setEditPaidBy(e.target.value)}
                   className="select-box"
                 >
-                  {people.map((p) => (
-                    <option key={p._id || p.name} value={p.name}>
-                      {p.name}
+                  {activeGroup?.members.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
                     </option>
                   ))}
                 </select>
               </div>
-
-              {editError && (
-                <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                  {editError}
-                </p>
-              )}
 
               <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
                 <button
@@ -1020,196 +1284,6 @@ export default function App() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Postman / API Client Simulator Modal */}
-      {showPostman && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              background: '#1e293b',
-              color: '#f8fafc',
-              borderRadius: 'var(--radius-lg)',
-              maxWidth: '620px',
-              width: '100%',
-              padding: '1.5rem',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
-              border: '1px solid #334155',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '1rem',
-                borderBottom: '1px solid #334155',
-                paddingBottom: '0.75rem',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span
-                  style={{
-                    background: '#ff6c37',
-                    color: 'white',
-                    fontWeight: 800,
-                    fontSize: '0.75rem',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  POSTMAN API CLIENT
-                </span>
-                <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>Test Express Backend</span>
-              </div>
-              <button
-                onClick={() => setShowPostman(false)}
-                style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* URL Bar */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '1rem' }}>
-              <select
-                value={postmanMethod}
-                onChange={(e) => setPostmanMethod(e.target.value)}
-                style={{
-                  background: '#0f172a',
-                  color: postmanMethod === 'POST' ? '#38bdf8' : '#4ade80',
-                  fontWeight: 700,
-                  border: '1px solid #475569',
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.75rem',
-                  outline: 'none',
-                }}
-              >
-                <option value="POST">POST</option>
-                <option value="GET">GET</option>
-                <option value="DELETE">DELETE</option>
-                <option value="PUT">PUT</option>
-              </select>
-
-              <input
-                type="text"
-                value={postmanEndpoint}
-                onChange={(e) => setPostmanEndpoint(e.target.value)}
-                style={{
-                  flex: 1,
-                  background: '#0f172a',
-                  color: '#f8fafc',
-                  border: '1px solid #475569',
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.75rem',
-                  fontFamily: 'monospace',
-                  fontSize: '0.9rem',
-                }}
-              />
-
-              <button
-                type="button"
-                onClick={handleSendPostman}
-                disabled={postmanLoading}
-                style={{
-                  background: '#ff6c37',
-                  color: 'white',
-                  fontWeight: 700,
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '0.5rem 1.25rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                {postmanLoading ? 'Sending...' : 'Send'}
-              </button>
-            </div>
-
-            {/* Request Body */}
-            {postmanMethod !== 'GET' && (
-              <div style={{ marginBottom: '1rem' }}>
-                <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Request Body (JSON)
-                </div>
-                <textarea
-                  rows={4}
-                  value={postmanBody}
-                  onChange={(e) => setPostmanBody(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: '#0f172a',
-                    color: '#a5f3fc',
-                    border: '1px solid #475569',
-                    borderRadius: '6px',
-                    padding: '0.6rem',
-                    fontFamily: 'monospace',
-                    fontSize: '0.82rem',
-                    resize: 'vertical',
-                  }}
-                />
-              </div>
-            )}
-
-            {/* Response Area */}
-            {postmanStatus && (
-              <div style={{ marginTop: '0.75rem', borderTop: '1px solid #334155', paddingTop: '0.75rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', textTransform: 'uppercase' }}>
-                    Response
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      color: postmanStatus.startsWith('2') ? '#4ade80' : '#f87171',
-                    }}
-                  >
-                    Status: {postmanStatus}
-                  </span>
-                </div>
-                <pre
-                  style={{
-                    background: '#0f172a',
-                    color: '#86efac',
-                    padding: '0.6rem',
-                    borderRadius: '6px',
-                    fontSize: '0.78rem',
-                    maxHeight: '120px',
-                    overflowY: 'auto',
-                    border: '1px solid #334155',
-                  }}
-                >
-                  {JSON.stringify(postmanResponse, null, 2)}
-                </pre>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-              <button
-                onClick={() => setShowPostman(false)}
-                className="btn-secondary"
-                style={{ background: '#334155', color: '#f8fafc', border: 'none', padding: '0.4rem 0.8rem' }}
-              >
-                Close Postman
-              </button>
-            </div>
           </div>
         </div>
       )}

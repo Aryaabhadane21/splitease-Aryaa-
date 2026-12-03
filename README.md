@@ -1,51 +1,75 @@
-# SplitEasy - Full Stack MERN Expense Sharing App
+# SplitEasy - Full-Stack MERN Group Expense Sharing App
 
 Deployment Link: https://splitease-aryaa.vercel.app/
 
-SplitEasy is an expense-sharing application built for the **CodGen Virtual Internship Program (MERN Full Stack Track)**. 
+SplitEasy is an expense-sharing application built for the **CodGen Virtual Internship Program (MERN Full Stack Track)**.
 
-* **Week 1:** Responsive React Frontend (Vite)
+* **Week 1:** React Frontend (Vite)
 * **Week 2:** Full-Stack MERN Integration (Node.js, Express, MongoDB Atlas, Mongoose)
-
-All members and expenses are stored in **MongoDB** and persist across page refreshes.
+* **Week 3:** Secure Multi-User Authentication (JWT, bcryptjs) & Private Groups Isolation
 
 ---
 
+## 🚀 What's New in Week 3
+
+1. **User Authentication & Authorization:**
+   * Registration & Login with **bcryptjs** (salt & hash, passwords never stored or returned in plain text).
+   * **JSON Web Tokens (JWT)** generated on login/register with 7-day expiration.
+   * `protect` middleware verifying `Authorization: Bearer <token>`.
+   * Unauthenticated requests strictly return **`401 Unauthorized`**.
+
+2. **Private Groups Architecture:**
+   * Replaced the global person collection with a flexible **`Group`** model (`name`, `owner`, `members: [String]`, 2 to 6 members).
+   * Expenses are now nested under groups: `/api/groups/:id/expenses`.
+   * **Multi-Tenant Privacy:** Each user only sees their own groups.
+   * **Security Protection:** Probing another user's group ID returns **`404 Not Found`** so users cannot confirm whether private groups exist.
+
+3. **Modern React Experience:**
+   * **Login & Registration Screens** with friendly validation messages and quick demo logins.
+   * **My Groups Dashboard:** View existing groups, create new groups with custom members, and delete groups.
+   * **Active Group Workspace:** Manage expenses, view real-time totals, per-person share, and balance breakdowns (`paid - share`).
+   * **Full CRUD with Edit Modal (PUT):** Edit descriptions, amounts, and payers in real-time.
+   * **Auto Logout:** Automatically clears session and redirects to login if the token expires or returns a 401.
+
+---
 
 ## 📁 Repository Structure
 
 ```text
 .
-├── client/                 # React frontend (Vite)
+├── client/                     # React (Vite) frontend
 │   ├── src/
-│   │   ├── App.jsx         # Connected to Express API (CRUD + Stretch Goals)
-│   │   ├── index.css       # Clean responsive styles
+│   │   ├── App.jsx             # Auth screens, Group dashboard & Expense workspace
+│   │   ├── index.css           # Responsive styling
 │   │   └── main.jsx
 │   ├── package.json
-│   └── vite.config.js      # Configured with proxy to backend (/api -> port 5001)
-├── server/                 # Express REST API backend
+│   └── vite.config.js          # API proxy to Express backend (/api -> port 5001)
+├── server/                     # Express REST API backend
+│   ├── middleware/
+│   │   └── auth.js             # JWT bearer verification middleware
 │   ├── models/
-│   │   ├── Person.js       # Mongoose model for group members (unique names)
-│   │   └── Expense.js      # Mongoose model for expenses (validation rules)
+│   │   ├── User.js             # User model with bcrypt password hashing
+│   │   ├── Group.js            # Group model (owner, 2-6 members)
+│   │   └── Expense.js          # Group-scoped expenses
 │   ├── routes/
-│   │   ├── people.js       # Routes for people (GET, POST, DELETE with cascade)
-│   │   └── expenses.js     # Routes for expenses (GET, POST, PUT, DELETE)
-│   ├── .env.example        # Environment variable template
+│   │   ├── auth.js             # Register, Login, Me
+│   │   └── groups.js           # Groups & nested expenses CRUD
+│   ├── .env.example            # Template including JWT_SECRET & MONGO_URI
 │   ├── package.json
-│   ├── server.js           # Express app & MongoDB connection
-│   └── test-api.js         # Automated test script for all 7 routes
-├── test-e2e.js             # End-to-end data persistence test script
-├── package.json            # Root convenience scripts
+│   ├── server.js               # Express application entry point
+│   ├── test-week3-api.js       # Automated test suite for all Week 3 endpoints
+│   └── test-e2e.js             # Automated multi-tenant isolation & math test
+├── package.json                # Root convenience scripts
 └── README.md
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🛠️ Getting Started
 
 ### 1. Prerequisites
 * **Node.js** (v18+)
-* **MongoDB** (A free [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) cluster or local MongoDB instance)
+* **MongoDB** (MongoDB Atlas or local MongoDB)
 
 ---
 
@@ -57,17 +81,13 @@ All members and expenses are stored in **MongoDB** and persist across page refre
    npm install
    ```
 
-2. Configure environment variables:
-   Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` with your MongoDB connection string:
+2. Configure environment variables in `server/.env`:
    ```env
    PORT=5001
    MONGO_URI=mongodb+srv://<username>:<password>@cluster0.example.mongodb.net/spliteasy?retryWrites=true&w=majority
+   JWT_SECRET=your_super_secret_jwt_key
    ```
-   *(For local MongoDB, you can use `mongodb://127.0.0.1:27017/spliteasy`)*
+   *(For local MongoDB: `mongodb://127.0.0.1:27017/spliteasy`)*
 
 3. Start the server:
    ```bash
@@ -89,61 +109,50 @@ All members and expenses are stored in **MongoDB** and persist across page refre
    ```bash
    npm run dev
    ```
-   Open **`http://localhost:5173`** in your browser. All API requests (`/api/...`) are automatically proxied to the Express backend.
+   Open **`http://localhost:5173`** in your browser.
 
 ---
 
-## 📡 REST API Reference
+## 📡 Week 3 REST API Reference
 
-All routes are prefixed with `/api`.
+All protected endpoints require the header:
+```http
+Authorization: Bearer <your_jwt_token>
+```
 
-### People Endpoints (`/api/people`)
+### 🔐 Authentication (`/api/auth`)
 
-| Method | Endpoint | Description | Status Code | Request Body / Example |
-| :--- | :--- | :--- | :--- | :--- |
-| **GET** | `/api/people` | List all people | `200 OK` | — |
-| **POST** | `/api/people` | Add a person | `201 Created` | `{ "name": "Aman" }` |
-| **DELETE** | `/api/people/:id` | Delete person & their expenses | `200 OK` | — |
-
-* **Validation (400 Bad Request):** Rejects empty names and duplicate names.
-* **Cascade Deletion:** Deleting a person automatically removes all expenses paid by them.
-
----
-
-### Expenses Endpoints (`/api/expenses`)
-
-| Method | Endpoint | Description | Status Code | Request Body / Example |
-| :--- | :--- | :--- | :--- | :--- |
-| **GET** | `/api/expenses` | List all expenses (newest first) | `200 OK` | — |
-| **POST** | `/api/expenses` | Add an expense | `201 Created` | `{ "description": "Dinner", "amount": 900, "paidBy": "Aman" }` |
-| **PUT** | `/api/expenses/:id` | Edit an expense *(Stretch Goal)* | `200 OK` | `{ "amount": 950 }` |
-| **DELETE** | `/api/expenses/:id` | Delete an expense | `200 OK` | — |
-
-* **Validation (400 Bad Request):**
-  * Missing or empty description.
-  * Amount $\le 0$ or non-numeric.
-  * Payer (`paidBy`) is not registered in the `Person` database.
-* **Not Found (404 Not Found):** Returned when an ID does not exist.
+| Method | Endpoint | Auth | Description | Status Code |
+| :--- | :--- | :---: | :--- | :--- |
+| **POST** | `/api/auth/register` | No | Register new user `{ name, email, password }` | `201 Created` |
+| **POST** | `/api/auth/login` | No | Log in `{ email, password }` | `200 OK` |
+| **GET** | `/api/auth/me` | **Yes** | Return currently logged-in user profile | `200 OK` |
 
 ---
 
-## 🧪 Testing the API
+### 👥 Groups & Nested Expenses (`/api/groups`)
 
-Run the automated test suite covering all 7 routes, edge-case validations, and cascade deletion:
+| Method | Endpoint | Auth | Description | Status Code |
+| :--- | :--- | :---: | :--- | :--- |
+| **GET** | `/api/groups` | **Yes** | List only logged-in user's groups | `200 OK` |
+| **POST** | `/api/groups` | **Yes** | Create a group `{ name, members }` (2-6 members) | `201 Created` |
+| **DELETE** | `/api/groups/:id` | **Yes** | Delete group and all its expenses | `200 OK` |
+| **GET** | `/api/groups/:id/expenses` | **Yes** | List expenses for that group (newest first) | `200 OK` |
+| **POST** | `/api/groups/:id/expenses` | **Yes** | Add an expense to group (`paidBy` must be a member) | `201 Created` |
+| **PUT** | `/api/groups/:id/expenses/:expenseId` | **Yes** | Edit an expense *(Stretch Goal)* | `200 OK` |
+| **DELETE** | `/api/groups/:id/expenses/:expenseId` | **Yes** | Delete an expense | `200 OK` |
 
+---
+
+## 🧪 Automated Testing
+
+To run the full multi-user isolation and security test suite:
 ```bash
 # Make sure server is running, then run:
-node server/test-api.js
+node server/test-week3-api.js
 ```
 
-Or test end-to-end data persistence:
+Or run the complete end-to-end math and tenant verification:
 ```bash
-node test-e2e.js
+node server/test-e2e.js
 ```
-
----
-
-## ⭐ Stretch Goals Completed
-* **Edit Expense (PUT):** Interactive modal in React allowing users to edit expense descriptions, amounts, and payers in real-time via `PUT /api/expenses/:id`.
-* **Dates & Sorting:** Expenses are sorted newest first and show formatted creation dates.
-* **Cascade Deletion:** Deleting a member removes both the person and all their expenses from MongoDB.
