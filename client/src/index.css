@@ -1,6 +1,8 @@
 /* SplitEasy — Matte Carbon & Champagne Fintech Design System */
 :root {
-  --font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-heading: 'EB Garamond', Georgia, serif;
+  --font-body: Georgia, 'Times New Roman', serif;
+  --font-family: var(--font-body);
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -111,7 +113,7 @@
 }
 
 body {
-  font-family: var(--font-family);
+  font-family: var(--font-body);
   background-color: var(--bg-app);
   color: var(--text-main);
   line-height: 1.5;
@@ -119,10 +121,21 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+h1,
+h2,
+h3,
+h4,
+.logo-title,
+.section-title,
+.card-title,
+.kpi-number {
+  font-family: var(--font-heading);
+}
+
 button,
 input,
 select {
-  font-family: inherit;
+  font-family: var(--font-body);
 }
 
 /* ================================
