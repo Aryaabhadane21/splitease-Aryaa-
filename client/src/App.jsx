@@ -10,25 +10,75 @@ import {
   CheckCircle2,
   Sparkles,
   LogOut,
-  Coins,
   AlertCircle,
   Edit2,
   Calendar,
-  X,
-  Save,
   ArrowLeft,
   FolderPlus,
   Layers,
   RefreshCw,
   Handshake,
-  Check
+  Check,
+  Search,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  LayoutDashboard,
+  Copy,
+  Settings2,
 } from 'lucide-react';
+import AuthView from './components/AuthView.jsx';
+import { EditExpenseModal, EditGroupModal } from './components/Modals.jsx';
 
 // Use VITE_API_URL in production (Vercel -> Render), or local Vite /api proxy in dev
 const rawApiUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
 const API_BASE = rawApiUrl ? `${rawApiUrl}/api` : '/api';
 
+const GROUP_THEMES = [
+  { id: 'trip', label: 'Goa Trip', icon: '🏖️', glow: 'glow-cyan' },
+  { id: 'hostel', label: 'Hostel Room', icon: '🏢', glow: 'glow-pink' },
+  { id: 'rent', label: 'Flat Rent & Bills', icon: '🏠', glow: 'glow-amber' },
+  { id: 'party', label: 'Weekend Party', icon: '🎉', glow: 'glow-emerald' },
+];
+
+function getGroupVisual(groupName = '', idx = 0) {
+  const lower = groupName.toLowerCase();
+  if (lower.includes('goa') || lower.includes('trip') || lower.includes('travel')) {
+    return { icon: '🏖️', glow: 'glow-cyan', tag: 'Trip' };
+  }
+  if (lower.includes('hostel') || lower.includes('room')) {
+    return { icon: '🏢', glow: 'glow-pink', tag: 'Hostel' };
+  }
+  if (lower.includes('rent') || lower.includes('flat') || lower.includes('bill')) {
+    return { icon: '🏠', glow: 'glow-amber', tag: 'Bills' };
+  }
+  if (lower.includes('party') || lower.includes('weekend') || lower.includes('dinner')) {
+    return { icon: '🎉', glow: 'glow-emerald', tag: 'Party' };
+  }
+  const glows = ['glow-cyan', 'glow-pink', 'glow-amber', 'glow-emerald'];
+  return { icon: '💠', glow: glows[idx % glows.length], tag: 'Group' };
+}
+
 export default function App() {
+  // --- DARK / LIGHT THEME STATE (Dark Mode default) ---
+  const [themeMode, setThemeMode] = useState(() => localStorage.getItem('spliteasy_theme') || 'dark');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode);
+    localStorage.setItem('spliteasy_theme', themeMode);
+  }, [themeMode]);
+
+  const toggleThemeMode = () => {
+    setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  // --- LAYOUT & NAVIGATION STATE ---
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'settle' | 'balances' | 'expenses'
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
   // --- AUTHENTICATION STATE ---
   const [token, setToken] = useState(() => localStorage.getItem('spliteasy_token') || '');
   const [currentUser, setCurrentUser] = useState(() => {
@@ -39,9 +89,11 @@ export default function App() {
       return null;
     }
   });
-  const [verifyingSession, setVerifyingSession] = useState(Boolean(localStorage.getItem('spliteasy_token')));
+  const [verifyingSession, setVerifyingSession] = useState(
+    Boolean(localStorage.getItem('spliteasy_token'))
+  );
 
-  const [authMode, setAuthMode] = useState('login'); // 'login' or 'register'
+  const [authMode, setAuthMode] = useState('login');
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -55,13 +107,21 @@ export default function App() {
   const [activeGroup, setActiveGroup] = useState(null);
   const [seedingSample, setSeedingSample] = useState(false);
 
-  // Create Group Form
+  // Create Group Form (with Week 1 Theme quick-picks)
+  const [selectedThemeId, setSelectedThemeId] = useState('trip');
   const [newGroupName, setNewGroupName] = useState('');
   const [memberInputs, setMemberInputs] = useState(['Aman', 'Riya', 'Karan']);
   const [createGroupError, setCreateGroupError] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
 
-  // --- EXPENSES & SETTLEMENTS STATE (for activeGroup) ---
+  // Edit Group Modal (Week 3 optional stretch goal)
+  const [editingGroup, setEditingGroup] = useState(null);
+  const [editGroupName, setEditGroupName] = useState('');
+  const [editGroupMembers, setEditGroupMembers] = useState([]);
+  const [editGroupError, setEditGroupError] = useState('');
+  const [savingGroup, setSavingGroup] = useState(false);
+
+  // --- EXPENSES & SETTLEMENTS STATE ---
   const [expenses, setExpenses] = useState([]);
   const [expensesLoading, setExpensesLoading] = useState(false);
   const [expenseError, setExpenseError] = useState('');
@@ -80,7 +140,7 @@ export default function App() {
   const [addExpenseError, setAddExpenseError] = useState('');
   const [addingExpense, setAddingExpense] = useState(false);
 
-  // Edit Expense (Stretch Goal)
+  // Edit Expense Modal (Week 2/3/4 Stretch Goal)
   const [editingExpense, setEditingExpense] = useState(null);
   const [editDesc, setEditDesc] = useState('');
   const [editAmount, setEditAmount] = useState('');
@@ -88,7 +148,7 @@ export default function App() {
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // --- LOGOUT HELPER ---
+  // --- LOGOUT & AUTH FETCH ---
   const handleLogout = useCallback(() => {
     localStorage.removeItem('spliteasy_token');
     localStorage.removeItem('spliteasy_user');
@@ -98,9 +158,10 @@ export default function App() {
     setActiveGroup(null);
     setExpenses([]);
     setSettlements(null);
+    setSearchQuery('');
+    setMobileMenuOpen(false);
   }, []);
 
-  // Helper for authenticated requests with auto-logout on 401
   const authFetch = useCallback(
     async (url, options = {}) => {
       const headers = {
@@ -119,7 +180,7 @@ export default function App() {
     [token, handleLogout]
   );
 
-  // Verify stored token on startup so logged-out/invalid sessions always return to login
+  // Verify stored token on startup
   useEffect(() => {
     let cancelled = false;
     async function verifyToken() {
@@ -144,7 +205,7 @@ export default function App() {
           }
         }
       } catch {
-        // Keep token if backend is temporarily unreachable; group fetch will show offline error
+        // Offline / waking up handled by group fetch
       } finally {
         if (!cancelled) setVerifyingSession(false);
       }
@@ -187,7 +248,7 @@ export default function App() {
       setCurrentUser(data.user);
       setAuthPassword('');
       setAuthError('');
-    } catch (err) {
+    } catch {
       setAuthError(
         'Cannot reach the server. Please wait a moment if the backend is waking up, then try again.'
       );
@@ -234,7 +295,15 @@ export default function App() {
     }
   }, [token, verifyingSession, fetchGroups]);
 
-  // --- 3. CREATE & DELETE GROUP ---
+  // --- 3. CREATE, EDIT & DELETE GROUP ---
+  const handleSelectThemePreset = (preset) => {
+    setSelectedThemeId(preset.id);
+    const themeNames = GROUP_THEMES.map((t) => `${t.label} ${t.icon}`);
+    if (!newGroupName.trim() || themeNames.includes(newGroupName.trim())) {
+      setNewGroupName(`${preset.label} ${preset.icon}`);
+    }
+  };
+
   const handleAddMemberSlot = () => {
     if (memberInputs.length < 6) {
       setMemberInputs([...memberInputs, '']);
@@ -283,13 +352,71 @@ export default function App() {
         return;
       }
 
-      setGroups([data, ...groups]);
+      setGroups((prev) => [data, ...prev]);
       setNewGroupName('');
       setMemberInputs(['Aman', 'Riya', 'Karan']);
     } catch (err) {
       setCreateGroupError(err.message);
     } finally {
       setCreatingGroup(false);
+    }
+  };
+
+  const openEditGroupModal = (group, e) => {
+    e?.stopPropagation();
+    setEditingGroup(group);
+    setEditGroupName(group.name);
+    setEditGroupMembers([...group.members]);
+    setEditGroupError('');
+  };
+
+  const handleSaveGroupEdit = async (e) => {
+    e.preventDefault();
+    if (!editingGroup) return;
+    setEditGroupError('');
+
+    const cleaned = editGroupMembers.map((m) => m.trim()).filter(Boolean);
+    if (!editGroupName.trim()) {
+      setEditGroupError('Group name cannot be empty.');
+      return;
+    }
+    if (cleaned.length < 2 || cleaned.length > 6) {
+      setEditGroupError('A group must have between 2 and 6 members.');
+      return;
+    }
+    const unique = new Set(cleaned.map((m) => m.toLowerCase()));
+    if (unique.size !== cleaned.length) {
+      setEditGroupError('Member names must be unique.');
+      return;
+    }
+
+    try {
+      setSavingGroup(true);
+      const res = await authFetch(`${API_BASE}/groups/${editingGroup._id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editGroupName.trim(),
+          members: cleaned,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditGroupError(data.error || 'Failed to update group');
+        return;
+      }
+
+      setGroups((prev) => prev.map((g) => (g._id === data._id ? data : g)));
+      if (activeGroup && activeGroup._id === data._id) {
+        setActiveGroup(data);
+        setPaidBy((prev) => (data.members.includes(prev) ? prev : data.members[0] || ''));
+        setSharedBy(data.members);
+        fetchSettlements(data._id);
+      }
+      setEditingGroup(null);
+    } catch (err) {
+      setEditGroupError(err.message);
+    } finally {
+      setSavingGroup(false);
     }
   };
 
@@ -308,7 +435,7 @@ export default function App() {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || 'Failed to delete group');
       }
-      setGroups(groups.filter((g) => g._id !== groupId));
+      setGroups((prev) => prev.filter((g) => g._id !== groupId));
       if (activeGroup && activeGroup._id === groupId) {
         setActiveGroup(null);
       }
@@ -340,8 +467,11 @@ export default function App() {
     [authFetch]
   );
 
-  const handleOpenGroup = async (group) => {
+  const handleOpenGroup = async (group, targetTab = 'all') => {
     setActiveGroup(group);
+    setActiveTab(targetTab);
+    setSearchQuery('');
+    setMobileMenuOpen(false);
     setPaidBy(group.members[0] || '');
     setSharedBy(group.members);
     setCustomSplit(false);
@@ -383,6 +513,7 @@ export default function App() {
     try {
       setSeedingSample(true);
       setGroupsError('');
+      setMobileMenuOpen(false);
       const res = await authFetch(`${API_BASE}/groups`, {
         method: 'POST',
         body: JSON.stringify({
@@ -541,7 +672,6 @@ export default function App() {
     }
   };
 
-  // Stretch goal: Toggle "Mark as paid" on a settlement payment
   const handleToggleMarkPaid = async (payment) => {
     if (!activeGroup) return;
     const key = `${payment.from}::${payment.to}::${payment.amount}`;
@@ -588,7 +718,7 @@ export default function App() {
     }
   };
 
-  // --- 6. BALANCES & TOTALS ---
+  // --- 6. DERIVED BALANCES, FILTERS & AI INSIGHTS ---
   const { totalSpent, equalShare, balances } = useMemo(() => {
     if (settlements && Array.isArray(settlements.balances)) {
       return {
@@ -615,7 +745,8 @@ export default function App() {
         .reduce((sum, e) => sum + e.amount, 0);
 
       const owes = expenses.reduce((sum, e) => {
-        const splitList = e.sharedBy && e.sharedBy.length > 0 ? e.sharedBy : activeGroup.members;
+        const splitList =
+          e.sharedBy && e.sharedBy.length > 0 ? e.sharedBy : activeGroup.members;
         if (splitList.includes(memberName)) {
           return sum + e.amount / splitList.length;
         }
@@ -637,1023 +768,1294 @@ export default function App() {
     };
   }, [activeGroup, expenses, settlements]);
 
-  // Helper to format amounts cleanly (e.g. 400 or 33.33)
   const formatAmount = (val) => {
     const num = Math.round(Number(val) * 100) / 100;
     return Number.isInteger(num) ? num.toString() : num.toFixed(2);
   };
 
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(
+      (g) =>
+        g.name.toLowerCase().includes(q) ||
+        g.members.some((m) => m.toLowerCase().includes(q))
+    );
+  }, [groups, searchQuery]);
+
+  const filteredExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return expenses;
+    return expenses.filter(
+      (e) =>
+        e.description.toLowerCase().includes(q) ||
+        e.paidBy.toLowerCase().includes(q) ||
+        (e.sharedBy || []).some((m) => m.toLowerCase().includes(q))
+    );
+  }, [expenses, searchQuery]);
+
+  const pendingPaymentsCount = useMemo(() => {
+    if (!settlements?.payments) return 0;
+    return settlements.payments.filter((p) => !p.isPaid).length;
+  }, [settlements]);
+
+  const aiInsightSummary = useMemo(() => {
+    if (!activeGroup) return '';
+    if (expenses.length === 0) {
+      return `Add your first expense in ${activeGroup.name} and SplitEasy AI will compute per-member balances and the minimal settlement plan automatically.`;
+    }
+    const topCreditor = [...balances].sort((a, b) => b.net - a.net)[0];
+    const totalPayments = settlements?.payments?.length || 0;
+    if (totalPayments === 0) {
+      return `Everyone in ${activeGroup.name} is completely even across ₹${formatAmount(
+        totalSpent
+      )} spent — zero transfers required.`;
+    }
+    return `Total spend is ₹${formatAmount(totalSpent)} (₹${formatAmount(
+      equalShare
+    )} avg share). ${
+      topCreditor && topCreditor.net > 0
+        ? `${topCreditor.name} is owed the most (+₹${formatAmount(topCreditor.net)}). `
+        : ''
+    }Optimal Settle Up needs just ${totalPayments} transfer${totalPayments > 1 ? 's' : ''}.`;
+  }, [activeGroup, expenses.length, balances, settlements, totalSpent, equalShare]);
+
+  const handleCopySummary = async () => {
+    if (!activeGroup) return;
+    const lines = [
+      `SplitEasy Summary — ${activeGroup.name}`,
+      `Total Spent: ₹${formatAmount(totalSpent)} | Share/Member: ₹${formatAmount(equalShare)}`,
+      '',
+      'Settle Up Plan:',
+      ...(settlements?.payments?.length
+        ? settlements.payments.map(
+            (p) =>
+              `- ${p.from} pays ${p.to} ₹${formatAmount(p.amount)}${p.isPaid ? ' (Paid)' : ''}`
+          )
+        : ['- All settled! Nothing to pay.']),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      // Clipboard blocked in some browsers; fail silently
+    }
+  };
+
+  // --- LOADING SESSION SCREEN ---
   if (verifyingSession) {
     return (
-      <div className="container" style={{ maxWidth: '440px', marginTop: '5rem', textAlign: 'center' }}>
-        <RefreshCw size={28} className="spin" color="var(--primary)" />
-        <p style={{ marginTop: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-          Checking your session...
-        </p>
-      </div>
-    );
-  }
-
-  // ==========================================
-  // VIEW 1: AUTHENTICATION SCREEN (LOGIN / REGISTER)
-  // ==========================================
-  if (!token) {
-    return (
-      <div className="container" style={{ maxWidth: '440px', marginTop: '3rem' }}>
-        <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
-          <div
-            className="logo-icon"
-            style={{ margin: '0 auto 0.75rem', width: '52px', height: '52px', fontSize: '1.8rem' }}
-          >
-            <Coins size={30} />
-          </div>
-          <h1 style={{ fontSize: '1.8rem', fontWeight: 800 }}>SplitEasy</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            Split expenses, settle up &amp; stay even
+      <div className="auth-page">
+        <div style={{ textAlign: 'center' }}>
+          <RefreshCw size={30} className="spin" color="var(--primary)" />
+          <p style={{ marginTop: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            Verifying your SplitEasy session...
           </p>
         </div>
-
-        <div className="card" style={{ padding: '1.75rem' }}>
-          <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', marginBottom: '1.5rem' }}>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setAuthError('');
-              }}
-              style={{
-                flex: 1,
-                padding: '0.6rem',
-                background: 'none',
-                border: 'none',
-                borderBottom: authMode === 'login' ? '2px solid var(--primary)' : '2px solid transparent',
-                fontWeight: authMode === 'login' ? 700 : 500,
-                color: authMode === 'login' ? 'var(--primary)' : 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setAuthError('');
-              }}
-              style={{
-                flex: 1,
-                padding: '0.6rem',
-                background: 'none',
-                border: 'none',
-                borderBottom: authMode === 'register' ? '2px solid var(--primary)' : '2px solid transparent',
-                fontWeight: authMode === 'register' ? 700 : 500,
-                color: authMode === 'register' ? 'var(--primary)' : 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {authError && (
-            <div
-              className="alert-box"
-              style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b', marginBottom: '1rem' }}
-            >
-              <AlertCircle size={16} style={{ flexShrink: 0 }} />
-              <div style={{ fontSize: '0.85rem' }}>{authError}</div>
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit}>
-            {authMode === 'register' && (
-              <div className="form-group">
-                <label className="form-label">Full Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Aryaa Bhadane"
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  className="input-text"
-                  style={{ width: '100%' }}
-                  required
-                />
-              </div>
-            )}
-
-            <div className="form-group">
-              <label className="form-label">Email Address</label>
-              <input
-                type="email"
-                placeholder="name@example.com"
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                className="input-text"
-                style={{ width: '100%' }}
-                required
-              />
-            </div>
-
-            <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-              <label className="form-label">Password</label>
-              <input
-                type="password"
-                placeholder="Minimum 6 characters"
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                className="input-text"
-                style={{ width: '100%' }}
-                minLength={6}
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="btn-primary"
-              style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem' }}
-            >
-              {authLoading ? 'Please wait...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
-            </button>
-          </form>
-
-          <div
-            style={{
-              marginTop: '1.5rem',
-              borderTop: '1px solid var(--border-color)',
-              paddingTop: '1rem',
-              textAlign: 'center',
-            }}
-          >
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quick Demo Logins:</span>
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', marginTop: '0.5rem' }}>
-              <button type="button" onClick={() => fillDemoAccount('aryaa')} className="btn-demo">
-                Aryaa (User 1)
-              </button>
-              <button type="button" onClick={() => fillDemoAccount('bob')} className="btn-demo">
-                Bob (User 2)
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
     );
   }
 
-  // ==========================================
-  // VIEW 2: LOGGED IN USER EXPERIENCE
-  // ==========================================
+  // --- VIEW 1: LOGIN / REGISTER SCREEN ---
+  if (!token) {
+    return (
+      <AuthView
+        themeMode={themeMode}
+        onToggleTheme={toggleThemeMode}
+        authMode={authMode}
+        setAuthMode={setAuthMode}
+        authName={authName}
+        setAuthName={setAuthName}
+        authEmail={authEmail}
+        setAuthEmail={setAuthEmail}
+        authPassword={authPassword}
+        setAuthPassword={setAuthPassword}
+        authError={authError}
+        setAuthError={setAuthError}
+        authLoading={authLoading}
+        onSubmit={handleAuthSubmit}
+        onFillDemo={fillDemoAccount}
+      />
+    );
+  }
+
+  // --- VIEW 2: AUTHENTICATED AI DASHBOARD SHELL ---
   return (
-    <div className="container">
-      {/* Top Navbar */}
-      <header className="app-header" style={{ marginBottom: '1.5rem' }}>
-        <div className="brand-wrapper">
-          <div className="logo-area">
-            <div className="logo-icon">
-              <Coins size={24} />
-            </div>
-            <div>
-              <h1 className="logo-title">SplitEasy</h1>
-              <p className="logo-subtitle">Private Groups &amp; Smart Settle Up</p>
-            </div>
-          </div>
+    <div className="app-shell">
+      {/* Mobile Sidebar Backdrop */}
+      <div
+        className={`sidebar-backdrop ${mobileMenuOpen ? 'open' : ''}`}
+        onClick={() => setMobileMenuOpen(false)}
+      />
 
-          {/* User profile & Logout */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem' }}>
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '50%',
-                  background: 'var(--primary-light)',
-                  color: 'var(--primary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                }}
-              >
-                {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
+      {/* LEFT SIDEBAR */}
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+        <div>
+          <div className="sidebar-brand">
+            <div className="brand-left">
+              <div className="logo-icon">
+                <Sparkles size={20} />
               </div>
-              <div>
-                <div style={{ fontWeight: 700 }}>{currentUser?.name}</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{currentUser?.email}</div>
+              <div className="logo-title">
+                SplitEasy <span className="ai-badge">AI</span>
               </div>
             </div>
-
             <button
-              onClick={handleLogout}
-              className="btn-secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--danger)' }}
-              title="Logout"
+              type="button"
+              className="btn-icon mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close sidebar"
             >
-              <LogOut size={15} />
-              Logout
+              <X size={18} />
             </button>
           </div>
-        </div>
-      </header>
 
-      {/* ==================================================== */}
-      {/* SUB-VIEW A: GROUPS DASHBOARD (When no active group)  */}
-      {/* ==================================================== */}
-      {!activeGroup ? (
-        <div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '1.25rem',
-              flexWrap: 'wrap',
-              gap: '0.75rem',
-            }}
-          >
-            <div>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>My Private Groups ({groups.length})</h2>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Only visible to you. Open a group to add expenses and settle up.
-              </p>
-            </div>
+          <div className="sidebar-section-label">Workspace</div>
+          <nav className="sidebar-nav">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveGroup(null);
+                setSearchQuery('');
+                setMobileMenuOpen(false);
+              }}
+              className={`nav-item ${!activeGroup ? 'active' : ''}`}
+            >
+              <span className="nav-item-left">
+                <LayoutDashboard size={17} />
+                <span>Groups Dashboard</span>
+              </span>
+              <span className="nav-count-pill">{groups.length}</span>
+            </button>
 
             <button
+              type="button"
+              disabled={!activeGroup && groups.length === 0}
+              onClick={() => {
+                if (activeGroup) {
+                  setActiveTab('all');
+                  setMobileMenuOpen(false);
+                } else if (groups.length > 0) {
+                  handleOpenGroup(groups[0], 'all');
+                }
+              }}
+              className={`nav-item ${
+                activeGroup && (activeTab === 'all' || activeTab === 'expenses') ? 'active' : ''
+              }`}
+            >
+              <span className="nav-item-left">
+                <Receipt size={17} />
+                <span>Expenses</span>
+              </span>
+              {activeGroup && <span className="nav-count-pill">{expenses.length}</span>}
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeGroup && groups.length === 0}
+              onClick={() => {
+                if (activeGroup) {
+                  setActiveTab('settle');
+                  setMobileMenuOpen(false);
+                } else if (groups.length > 0) {
+                  handleOpenGroup(groups[0], 'settle');
+                }
+              }}
+              className={`nav-item ${activeGroup && activeTab === 'settle' ? 'active' : ''}`}
+            >
+              <span className="nav-item-left">
+                <Handshake size={17} />
+                <span>Settle Up</span>
+              </span>
+              {activeGroup && settlements?.payments && (
+                <span className="nav-count-pill">{pendingPaymentsCount}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeGroup && groups.length === 0}
+              onClick={() => {
+                if (activeGroup) {
+                  setActiveTab('balances');
+                  setMobileMenuOpen(false);
+                } else if (groups.length > 0) {
+                  handleOpenGroup(groups[0], 'balances');
+                }
+              }}
+              className={`nav-item ${activeGroup && activeTab === 'balances' ? 'active' : ''}`}
+            >
+              <span className="nav-item-left">
+                <Wallet size={17} />
+                <span>Balances</span>
+              </span>
+            </button>
+          </nav>
+
+          <div className="sidebar-section-label">Shortcuts &amp; Tools</div>
+          <nav className="sidebar-nav">
+            <button
+              type="button"
               onClick={handleSeedSampleGroup}
               disabled={seedingSample}
-              className="btn-demo"
-              style={{ background: '#eef2ff', borderColor: 'var(--primary)', color: 'var(--primary)' }}
+              className="nav-item"
             >
-              <Sparkles size={14} style={{ marginRight: '4px' }} />
-              {seedingSample ? 'Creating Goa Vacation...' : 'Quick Seed "Goa Vacation"'}
+              <span className="nav-item-left">
+                <Sparkles size={17} />
+                <span>{seedingSample ? 'Seeding Goa Trip...' : 'Quick Seed Goa Trip'}</span>
+              </span>
             </button>
+
+            <button
+              type="button"
+              disabled={!activeGroup}
+              onClick={() => activeGroup && openEditGroupModal(activeGroup)}
+              className="nav-item"
+            >
+              <span className="nav-item-left">
+                <Settings2 size={17} />
+                <span>Edit Group / Members</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Sidebar Footer: Profile & Logout */}
+        <div className="sidebar-footer">
+          <div className="user-mini-card">
+            <div className="user-avatar-circle">
+              {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="user-mini-name">{currentUser?.name}</div>
+              <div className="user-mini-email">{currentUser?.email}</div>
+            </div>
           </div>
 
-          {groupsError && (
-            <div
-              className="alert-box"
-              style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="btn-secondary"
+            style={{ width: '100%', justifyContent: 'center', color: 'var(--danger)' }}
+          >
+            <LogOut size={15} />
+            <span>Logout</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN AREA */}
+      <div className="main-area">
+        {/* TOPBAR */}
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
             >
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
-              <div style={{ flex: 1 }}>{groupsError}</div>
-              <button onClick={fetchGroups} className="btn-secondary" style={{ padding: '0.25rem 0.6rem' }}>
-                Retry
-              </button>
+              <Menu size={18} />
+            </button>
+
+            <div className="search-box">
+              <Search size={15} className="search-icon" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeGroup
+                    ? 'Search expenses, payer, or split members...'
+                    : 'Search private groups or members...'
+                }
+                className="search-input"
+              />
             </div>
-          )}
+          </div>
 
-          <div className="app-grid">
-            {/* Create Group Form */}
-            <section className="card">
-              <div className="card-title">
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <FolderPlus size={18} color="var(--primary)" />
-                  Create a New Group
-                </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>2 to 6 Members</span>
-              </div>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              onClick={toggleThemeMode}
+              className="icon-pill-btn"
+              title="Switch Dark / Light Mode"
+            >
+              {themeMode === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span className="hide-mobile">{themeMode === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
 
-              <form onSubmit={handleCreateGroup}>
-                <div className="form-group">
-                  <label className="form-label">Group Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Goa Trip, Flat Rent, Weekend Party"
-                    value={newGroupName}
-                    onChange={(e) => setNewGroupName(e.target.value)}
-                    className="input-text"
-                    style={{ width: '100%' }}
-                    required
-                  />
-                </div>
+            <button
+              type="button"
+              onClick={() => (activeGroup ? handleOpenGroup(activeGroup, activeTab) : fetchGroups())}
+              className="icon-pill-btn"
+              title="Refresh data"
+            >
+              <RefreshCw
+                size={14}
+                className={groupsLoading || expensesLoading || settlementsLoading ? 'spin' : ''}
+              />
+              <span className="hide-mobile">Sync</span>
+            </button>
+          </div>
+        </header>
 
-                <div className="form-group">
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: '0.35rem',
-                    }}
-                  >
-                    <label className="form-label" style={{ marginBottom: 0 }}>
-                      Group Members ({memberInputs.length}/6)
-                    </label>
-                    {memberInputs.length < 6 && (
-                      <button
-                        type="button"
-                        onClick={handleAddMemberSlot}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--primary)',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        + Add Member
-                      </button>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                    {memberInputs.map((member, idx) => (
-                      <div key={idx} style={{ display: 'flex', gap: '0.4rem' }}>
-                        <input
-                          type="text"
-                          placeholder={`Member #${idx + 1}`}
-                          value={member}
-                          onChange={(e) => handleMemberChange(idx, e.target.value)}
-                          className="input-text"
-                          style={{ flex: 1 }}
-                          required
-                        />
-                        {memberInputs.length > 2 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveMemberSlot(idx)}
-                            className="btn-delete"
-                            title="Remove member slot"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {createGroupError && (
-                  <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                    {createGroupError}
+        {/* WORKSPACE CONTENT */}
+        <main className="workspace-content">
+          {!activeGroup ? (
+            /* ========================================== */
+            /* SUB-VIEW A: PRIVATE GROUPS DASHBOARD       */
+            /* ========================================== */
+            <div>
+              <div className="section-header-row">
+                <div>
+                  <h2 className="section-title">Private Groups ({groups.length})</h2>
+                  <p className="section-subtitle">
+                    Only visible to {currentUser?.name}. Open a group to track expenses and settle up.
                   </p>
-                )}
+                </div>
 
                 <button
-                  type="submit"
-                  disabled={creatingGroup}
+                  type="button"
+                  onClick={handleSeedSampleGroup}
+                  disabled={seedingSample}
                   className="btn-primary"
-                  style={{ width: '100%', marginTop: '0.5rem' }}
                 >
-                  <PlusCircle size={16} />
-                  {creatingGroup ? 'Creating...' : 'Create Group'}
-                </button>
-              </form>
-            </section>
-
-            {/* List of Existing Groups */}
-            <section className="card">
-              <div className="card-title">
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Layers size={18} color="var(--primary)" />
-                  Your Groups
-                </span>
-                <button
-                  onClick={fetchGroups}
-                  className="btn-secondary"
-                  style={{ padding: '0.25rem 0.55rem' }}
-                  title="Refresh groups"
-                >
-                  <RefreshCw size={13} className={groupsLoading ? 'spin' : ''} />
+                  <Sparkles size={15} />
+                  {seedingSample ? 'Creating Goa Vacation...' : 'Quick Seed "Goa Vacation"'}
                 </button>
               </div>
 
-              {groupsLoading && groups.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                  Loading your groups...
-                </div>
-              ) : groups.length === 0 ? (
-                <div className="empty-state">
-                  <div className="empty-state-icon">📁</div>
-                  <p style={{ fontWeight: 600 }}>No groups found</p>
-                  <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                    Create your first group on the left to start adding expenses!
-                  </p>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {groups.map((g) => (
-                    <div
-                      key={g._id}
-                      onClick={() => handleOpenGroup(g)}
-                      style={{
-                        padding: '1rem',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-md)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        background: 'white',
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-                      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border-color)')}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <div>
-                          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                            {g.name}
-                          </h3>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                            Created: {new Date(g.createdAt).toLocaleDateString()}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteGroup(g._id, e)}
-                          className="btn-delete"
-                          title="Delete group"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
-                        {g.members.map((m) => (
-                          <span
-                            key={m}
-                            style={{
-                              background: 'var(--bg-primary)',
-                              border: '1px solid var(--border-color)',
-                              padding: '2px 8px',
-                              borderRadius: '9999px',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                            }}
-                          >
-                            {m}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div style={{ marginTop: '0.75rem', textAlign: 'right' }}>
-                        <span style={{ color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 700 }}>
-                          Open Group &amp; Settle Up &rarr;
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+              {groupsError && (
+                <div className="alert-box">
+                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                  <div style={{ flex: 1 }}>{groupsError}</div>
+                  <button type="button" onClick={fetchGroups} className="btn-secondary">
+                    Retry
+                  </button>
                 </div>
               )}
-            </section>
-          </div>
-        </div>
-      ) : (
-        /* ==================================================== */
-        /* SUB-VIEW B: INSIDE ACTIVE GROUP EXPENSES + SETTLE UP */
-        /* ==================================================== */
-        <div>
-          {/* Back button & Group Header */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '1.25rem',
-              flexWrap: 'wrap',
-              gap: '0.75rem',
-            }}
-          >
-            <button
-              onClick={() => setActiveGroup(null)}
-              className="btn-secondary"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
-            >
-              <ArrowLeft size={16} /> Back to All Groups
-            </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Active Group:</span>
-              <strong style={{ fontSize: '1.15rem', color: 'var(--primary)' }}>{activeGroup.name}</strong>
-            </div>
-          </div>
-
-          {expenseError && (
-            <div
-              className="alert-box"
-              style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}
-            >
-              <AlertCircle size={18} style={{ flexShrink: 0 }} />
-              <div style={{ flex: 1 }}>{expenseError}</div>
-              <button
-                onClick={() => handleOpenGroup(activeGroup)}
-                className="btn-secondary"
-                style={{ padding: '0.25rem 0.6rem' }}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          <div className="app-grid">
-            {/* Left: Members overview & Add Expense Form */}
-            <div>
-              {/* Group Members Pill Box */}
-              <section className="card">
-                <div className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Users size={18} color="var(--primary)" />
-                    Group Members ({activeGroup.members.length})
-                  </span>
-                </div>
-                <div className="members-list">
-                  {activeGroup.members.map((person) => (
-                    <div key={person} className="member-pill">
-                      <span className="member-avatar">{person.charAt(0).toUpperCase()}</span>
-                      <span>{person}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* Add Expense Form */}
-              <section className="card">
-                <div className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Receipt size={18} color="var(--primary)" />
-                    Add Expense to {activeGroup.name}
-                  </span>
-                </div>
-
-                <form onSubmit={handleAddExpense}>
-                  <div className="form-group">
-                    <label className="form-label">Expense Description</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Dinner, Snacks, Uber, Resort"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      className="input-text"
-                      style={{ width: '100%' }}
-                      disabled={addingExpense}
-                      required
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Amount (₹)</label>
-                    <input
-                      type="number"
-                      placeholder="0.00"
-                      min="0.01"
-                      step="any"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="input-text"
-                      style={{ width: '100%' }}
-                      disabled={addingExpense}
-                      required
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Paid By</label>
-                    <select
-                      value={paidBy}
-                      onChange={(e) => setPaidBy(e.target.value)}
-                      className="select-box"
-                      disabled={addingExpense}
-                    >
-                      {activeGroup.members.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Stretch Goal: Custom split selection */}
-                  <div className="stretch-box">
-                    <div className="stretch-header">
-                      <span style={{ fontSize: '0.8rem', fontWeight: '700' }}>Who Shares This?</span>
-                      <span className="stretch-badge">Stretch Goal</span>
-                    </div>
-                    <div className="split-checkboxes">
-                      {activeGroup.members.map((p) => {
-                        const isSelected = sharedBy.includes(p);
-                        return (
-                          <span
-                            key={p}
-                            onClick={() => {
-                              setCustomSplit(true);
-                              toggleSplitter(p);
-                            }}
-                            className={`split-chip ${isSelected ? 'selected' : ''}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              readOnly
-                              style={{ pointerEvents: 'none' }}
-                            />
-                            {p}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSharedBy(activeGroup.members);
-                          setCustomSplit(false);
-                        }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--primary)',
-                          fontSize: '0.72rem',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                        }}
+              {/* Featured Group Glow Cards (Like "Current Openings") */}
+              {groups.length > 0 && (
+                <div className="glow-cards-grid">
+                  {filteredGroups.slice(0, 4).map((g, idx) => {
+                    const visual = getGroupVisual(g.name, idx);
+                    return (
+                      <div
+                        key={g._id}
+                        onClick={() => handleOpenGroup(g)}
+                        className={`glow-card clickable ${visual.glow}`}
                       >
-                        Reset to Everyone
-                      </button>
-                    </div>
-                  </div>
-
-                  {addExpenseError && (
-                    <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                      {addExpenseError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={addingExpense}
-                    className="btn-primary"
-                    style={{ width: '100%' }}
-                  >
-                    <PlusCircle size={16} />
-                    {addingExpense ? 'Saving...' : 'Save Expense'}
-                  </button>
-                </form>
-              </section>
-            </div>
-
-            {/* Right: Metrics, Settle Up, Balances, & History */}
-            <div>
-              {/* Metrics */}
-              <div className="metrics-grid">
-                <div className="metric-card">
-                  <div className="metric-icon">
-                    <Wallet size={24} />
-                  </div>
-                  <div>
-                    <div className="metric-label">Group Spent</div>
-                    <div className="metric-value">₹{totalSpent.toFixed(2)}</div>
-                  </div>
-                </div>
-
-                <div className="metric-card">
-                  <div className="metric-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
-                    <Users size={24} />
-                  </div>
-                  <div>
-                    <div className="metric-label">Equal Share / Member</div>
-                    <div className="metric-value">₹{equalShare.toFixed(2)}</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* WEEK 4: SETTLE UP SECTION */}
-              <section className="card" aria-label="Settle Up">
-                <div className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Handshake size={18} color="var(--primary)" />
-                    Settle Up
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fetchSettlements(activeGroup._id)}
-                    className="btn-secondary"
-                    style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                    title="Recalculate settlements"
-                  >
-                    <RefreshCw size={12} className={settlementsLoading ? 'spin' : ''} />
-                  </button>
-                </div>
-
-                {settlementsError && (
-                  <div
-                    className="alert-box"
-                    style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}
-                  >
-                    <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                    <span>{settlementsError}</span>
-                  </div>
-                )}
-
-                {settlementsLoading && !settlements ? (
-                  <div style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--text-muted)' }}>
-                    Calculating who pays whom...
-                  </div>
-                ) : !settlements || settlements.payments.length === 0 ? (
-                  <div className="all-settled-box">
-                    <CheckCircle2 size={28} color="var(--success)" />
-                    <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>All settled!</div>
-                    <p style={{ fontSize: '0.84rem' }}>
-                      Everyone in <strong>{activeGroup.name}</strong> is even — nothing left to pay.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="settlement-list">
-                    {settlements.payments.every((p) => p.isPaid) && (
-                      <div className="all-settled-box" style={{ padding: '0.9rem 1rem', marginBottom: '0.25rem' }}>
-                        <CheckCircle2 size={22} color="var(--success)" />
-                        <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                          All payments marked as paid — All settled!
-                        </div>
-                      </div>
-                    )}
-
-                    {settlements.payments.map((payment) => {
-                      const paymentKey = `${payment.from}::${payment.to}::${payment.amount}`;
-                      const isToggling = togglingPaymentKey === paymentKey;
-
-                      return (
-                        <div
-                          key={paymentKey}
-                          className={`settlement-row ${payment.isPaid ? 'is-paid' : ''}`}
-                        >
-                          <div className={`settlement-sentence ${payment.isPaid ? 'paid-text' : ''}`}>
-                            <strong>{payment.from}</strong> pays <strong>{payment.to}</strong>{' '}
-                            <span className="settlement-amount-pill">₹{formatAmount(payment.amount)}</span>
+                        <div className="glow-card-top">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                            <div className="glow-card-icon-wrap">{visual.icon}</div>
+                            <div>
+                              <div style={{ fontWeight: 800, fontSize: '0.98rem', color: 'var(--text-main)' }}>
+                                {g.name}
+                              </div>
+                              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                                Created {new Date(g.createdAt).toLocaleDateString()}
+                              </div>
+                            </div>
                           </div>
 
                           <button
                             type="button"
-                            disabled={isToggling}
-                            onClick={() => handleToggleMarkPaid(payment)}
-                            className={`btn-mark-paid ${payment.isPaid ? 'paid' : ''}`}
+                            className="arrow-circle-btn"
+                            title="Open group"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenGroup(g);
+                            }}
                           >
-                            <Check size={14} />
-                            {isToggling
-                              ? 'Updating...'
-                              : payment.isPaid
-                              ? 'Paid'
-                              : 'Mark as paid'}
+                            <ArrowUpRight size={15} />
                           </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
 
-              {/* Balances View */}
-              <section className="card">
-                <div className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Wallet size={18} color="var(--primary)" />
-                    Balance Breakdown
-                  </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Paid minus share
-                  </span>
-                </div>
-
-                <div className="balances-list">
-                  {balances.map((item) => {
-                    const isPositive = item.net >= 0.01;
-                    const isNegative = item.net <= -0.01;
-                    const isSettled = !isPositive && !isNegative;
-
-                    return (
-                      <div key={item.name} className="balance-item">
-                        <div className="balance-person">
-                          <div className="person-avatar-lg">
-                            {item.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="person-name">{item.name}</div>
-                            <div className="person-paid-info">
-                              Paid: <strong>₹{item.paid.toFixed(2)}</strong> • Share: ₹{item.share.toFixed(2)}
-                            </div>
-                          </div>
+                        <div className="glow-card-chips">
+                          <span className="meta-chip">
+                            <Users size={11} /> {g.members.length} members
+                          </span>
+                          <span className="meta-chip">{visual.tag}</span>
                         </div>
 
-                        <div className="balance-status-badge">
-                          {isPositive && (
-                            <>
-                              <span className="badge-tag owed">
-                                <ArrowDownLeft size={12} style={{ marginRight: '3px' }} />
-                                Is owed money
-                              </span>
-                              <span className="badge-amount positive">+₹{item.net.toFixed(2)}</span>
-                            </>
-                          )}
-
-                          {isNegative && (
-                            <>
-                              <span className="badge-tag owes">
-                                <ArrowUpRight size={12} style={{ marginRight: '3px' }} />
-                                Owes money
-                              </span>
-                              <span className="badge-amount negative">-₹{Math.abs(item.net).toFixed(2)}</span>
-                            </>
-                          )}
-
-                          {isSettled && (
-                            <>
-                              <span className="badge-tag settled">
-                                <CheckCircle2 size={12} style={{ marginRight: '3px' }} />
-                                Settled up
-                              </span>
-                              <span className="badge-amount neutral">₹0.00</span>
-                            </>
-                          )}
+                        <div className="glow-card-bottom">
+                          <div>
+                            <span className="kpi-number">{g.members.length}</span>{' '}
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                              splitters
+                            </span>
+                          </div>
+                          <span className="kpi-sub">Open &amp; Settle Up →</span>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </section>
-
-              {/* Expense History List */}
-              <section className="card">
-                <div className="card-title">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Receipt size={18} color="var(--primary)" />
-                    Expense History ({expenses.length})
-                  </span>
-                </div>
-
-                {expensesLoading ? (
-                  <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                    Loading expenses...
-                  </div>
-                ) : expenses.length === 0 ? (
-                  <div className="empty-state">
-                    <div className="empty-state-icon">🧾</div>
-                    <p>No expenses recorded in this group yet.</p>
-                    <p style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                      Add an expense using the form to see balances and settlements!
-                    </p>
-                  </div>
-                ) : (
-                  <div className="expense-items">
-                    {expenses.map((expense) => {
-                      const formattedDate = expense.date
-                        ? new Date(expense.date).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : 'Recently';
-
-                      return (
-                        <div key={expense._id} className="expense-row">
-                          <div className="expense-info">
-                            <div className="expense-tag-icon">💸</div>
-                            <div>
-                              <div className="expense-desc">{expense.description}</div>
-                              <div className="expense-meta">
-                                <span>
-                                  Paid by <span className="payer-highlight">{expense.paidBy}</span>
-                                </span>
-                                <span>•</span>
-                                <span>Split: {expense.sharedBy?.join(', ') || 'All'}</span>
-                                <span>•</span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                  <Calendar size={12} />
-                                  {formattedDate}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="expense-actions">
-                            <div className="expense-amount">₹{expense.amount.toFixed(2)}</div>
-                            <button
-                              type="button"
-                              onClick={() => startEditExpense(expense)}
-                              className="btn-delete"
-                              title="Edit expense (PUT)"
-                              style={{ color: 'var(--primary)' }}
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteExpense(expense._id)}
-                              className="btn-delete"
-                              title="Delete expense"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Expense Modal (Stretch Goal) */}
-      {editingExpense && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 999,
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              background: 'white',
-              borderRadius: 'var(--radius-lg)',
-              maxWidth: '450px',
-              width: '100%',
-              padding: '1.5rem',
-              boxShadow: 'var(--shadow-lg)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Edit Expense</h3>
-              <button
-                onClick={() => setEditingExpense(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEdit}>
-              <div className="form-group">
-                <label className="form-label">Description</label>
-                <input
-                  type="text"
-                  value={editDesc}
-                  onChange={(e) => setEditDesc(e.target.value)}
-                  className="input-text"
-                  style={{ width: '100%' }}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Amount (₹)</label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="any"
-                  value={editAmount}
-                  onChange={(e) => setEditAmount(e.target.value)}
-                  className="input-text"
-                  style={{ width: '100%' }}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Paid By</label>
-                <select
-                  value={editPaidBy}
-                  onChange={(e) => setEditPaidBy(e.target.value)}
-                  className="select-box"
-                >
-                  {activeGroup?.members.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {editError && (
-                <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                  {editError}
-                </p>
               )}
 
-              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+              <div className="app-grid">
+                {/* Create New Group Panel */}
+                <section className="card">
+                  <div className="card-title">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <FolderPlus size={18} color="var(--primary)" />
+                      Create a New Group
+                    </span>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>2–6 Members</span>
+                  </div>
+
+                  {/* Week 1 Theme Presets */}
+                  <div className="form-group">
+                    <label className="form-label">Group Theme Preset</label>
+                    <div className="theme-bar">
+                      {GROUP_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleSelectThemePreset(t)}
+                          className={`theme-btn ${selectedThemeId === t.id ? 'active' : ''}`}
+                        >
+                          <span>{t.icon}</span>
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleCreateGroup}>
+                    <div className="form-group">
+                      <label className="form-label">Group Name</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Goa Trip, Flat Rent, Weekend Party"
+                        value={newGroupName}
+                        onChange={(e) => setNewGroupName(e.target.value)}
+                        className="input-text"
+                        required
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginBottom: '0.4rem',
+                        }}
+                      >
+                        <label className="form-label" style={{ marginBottom: 0 }}>
+                          Group Members ({memberInputs.length}/6)
+                        </label>
+                        {memberInputs.length < 6 && (
+                          <button
+                            type="button"
+                            onClick={handleAddMemberSlot}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--primary)',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            + Add Member
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.42rem' }}>
+                        {memberInputs.map((member, idx) => (
+                          <div key={idx} style={{ display: 'flex', gap: '0.4rem' }}>
+                            <input
+                              type="text"
+                              placeholder={`Member #${idx + 1}`}
+                              value={member}
+                              onChange={(e) => handleMemberChange(idx, e.target.value)}
+                              className="input-text"
+                              required
+                            />
+                            {memberInputs.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMemberSlot(idx)}
+                                className="btn-icon danger"
+                                title="Remove member slot"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {createGroupError && (
+                      <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                        {createGroupError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={creatingGroup}
+                      className="btn-primary"
+                      style={{ width: '100%', marginTop: '0.4rem' }}
+                    >
+                      <PlusCircle size={16} />
+                      {creatingGroup ? 'Creating...' : 'Create Group'}
+                    </button>
+                  </form>
+                </section>
+
+                {/* All Groups Table */}
+                <section className="card">
+                  <div className="card-title">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Layers size={18} color="var(--primary)" />
+                      All Groups Directory
+                    </span>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      {filteredGroups.length} shown
+                    </span>
+                  </div>
+
+                  {groupsLoading && groups.length === 0 ? (
+                    <div className="empty-state">
+                      <RefreshCw size={22} className="spin" color="var(--primary)" />
+                      <p style={{ marginTop: '0.6rem' }}>Loading your private groups...</p>
+                    </div>
+                  ) : filteredGroups.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-state-icon">📁</div>
+                      <p style={{ fontWeight: 700, color: 'var(--text-main)' }}>No groups found</p>
+                      <p style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
+                        Create a group on the left or click Quick Seed "Goa Vacation"!
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Group Name</th>
+                            <th>Members</th>
+                            <th className="hide-mobile">Created</th>
+                            <th style={{ textAlign: 'right' }}>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredGroups.map((g, idx) => {
+                            const visual = getGroupVisual(g.name, idx);
+                            return (
+                              <tr
+                                key={g._id}
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => handleOpenGroup(g)}
+                              >
+                                <td>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                    <span style={{ fontSize: '1.15rem' }}>{visual.icon}</span>
+                                    <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                                      {g.name}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="members-list">
+                                    {g.members.map((m) => (
+                                      <span key={m} className="meta-chip">
+                                        {m}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="hide-mobile">
+                                  {new Date(g.createdAt).toLocaleDateString()}
+                                </td>
+                                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => openEditGroupModal(g, e)}
+                                    className="btn-icon"
+                                    title="Edit group / members"
+                                  >
+                                    <Edit2 size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteGroup(g._id, e)}
+                                    className="btn-icon danger"
+                                    title="Delete group"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenGroup(g);
+                                    }}
+                                    className="btn-icon"
+                                    title="Open group"
+                                    style={{ color: 'var(--primary)' }}
+                                  >
+                                    <ArrowUpRight size={16} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          ) : (
+            /* ================================================= */
+            /* SUB-VIEW B: ACTIVE GROUP WORKSPACE + SETTLE UP    */
+            /* ================================================= */
+            <div>
+              {/* Breadcrumb Bar */}
+              <div className="section-header-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveGroup(null);
+                      setSearchQuery('');
+                    }}
+                    className="btn-secondary"
+                  >
+                    <ArrowLeft size={15} />
+                    Back to Groups
+                  </button>
+                  <div>
+                    <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span>{getGroupVisual(activeGroup.name).icon}</span>
+                      <span>{activeGroup.name}</span>
+                    </h2>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setEditingExpense(null)}
+                  onClick={(e) => openEditGroupModal(activeGroup, e)}
                   className="btn-secondary"
                 >
-                  Cancel
-                </button>
-                <button type="submit" disabled={savingEdit} className="btn-primary">
-                  <Save size={15} />
-                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                  <Settings2 size={14} />
+                  Edit Group &amp; Members
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              {expenseError && (
+                <div className="alert-box">
+                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                  <div style={{ flex: 1 }}>{expenseError}</div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGroup(activeGroup, activeTab)}
+                    className="btn-secondary"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {/* Top 3 Glow KPI Cards */}
+              <div className="glow-cards-grid">
+                <div className="glow-card glow-cyan">
+                  <div className="glow-card-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div className="glow-card-icon-wrap">
+                        <Wallet size={18} color="#38bdf8" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Group Spent</div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Total recorded expenses
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="glow-card-bottom">
+                    <div className="kpi-number">₹{formatAmount(totalSpent)}</div>
+                    <span className="kpi-sub">{expenses.length} expenses</span>
+                  </div>
+                </div>
+
+                <div className="glow-card glow-pink">
+                  <div className="glow-card-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div className="glow-card-icon-wrap">
+                        <Users size={18} color="#ec4899" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Equal Share / Member</div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Total divided by {activeGroup.members.length}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="glow-card-bottom">
+                    <div className="kpi-number">₹{formatAmount(equalShare)}</div>
+                    <span className="kpi-sub">{activeGroup.members.length} members</span>
+                  </div>
+                </div>
+
+                <div className="glow-card glow-emerald">
+                  <div className="glow-card-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div className="glow-card-icon-wrap">
+                        <Handshake size={18} color="#22c55e" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Settle Up Status</div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Minimal transfers needed
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="glow-card-bottom">
+                    <div className="kpi-number">
+                      {settlements?.payments?.length ? pendingPaymentsCount : 0}
+                    </div>
+                    <span className="kpi-sub">
+                      {pendingPaymentsCount === 0 ? 'All settled!' : 'pending transfers'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* AI Smart Insights Strip */}
+              <div className="ai-insight-banner">
+                <div className="ai-insight-left">
+                  <div className="ai-sparkle-orb">
+                    <Sparkles size={17} />
+                  </div>
+                  <div className="ai-insight-text">
+                    <strong>SplitEasy AI Summary:</strong> {aiInsightSummary}
+                  </div>
+                </div>
+                <button type="button" onClick={handleCopySummary} className="btn-secondary">
+                  {copiedSummary ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
+                  <span>{copiedSummary ? 'Copied!' : 'Copy Summary'}</span>
+                </button>
+              </div>
+
+              <div className="app-grid">
+                {/* LEFT COLUMN: Members + Add Expense Form */}
+                <div>
+                  <section className="card">
+                    <div className="card-title">
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Users size={18} color="var(--primary)" />
+                        Group Members ({activeGroup.members.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditGroupModal(activeGroup)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--primary)',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Manage
+                      </button>
+                    </div>
+                    <div className="members-list">
+                      {activeGroup.members.map((person) => (
+                        <div key={person} className="member-pill">
+                          <span className="member-avatar">{person.charAt(0).toUpperCase()}</span>
+                          <span>{person}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="card">
+                    <div className="card-title">
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <Receipt size={18} color="var(--primary)" />
+                        Add Expense
+                      </span>
+                    </div>
+
+                    <form onSubmit={handleAddExpense}>
+                      <div className="form-group">
+                        <label className="form-label">Expense Description</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Dinner, Snacks, Uber, Resort"
+                          value={description}
+                          onChange={(e) => setDescription(e.target.value)}
+                          className="input-text"
+                          disabled={addingExpense}
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Amount (₹)</label>
+                        <input
+                          type="number"
+                          placeholder="0.00"
+                          min="0.01"
+                          step="any"
+                          value={amount}
+                          onChange={(e) => setAmount(e.target.value)}
+                          className="input-text"
+                          disabled={addingExpense}
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Paid By</label>
+                        <select
+                          value={paidBy}
+                          onChange={(e) => setPaidBy(e.target.value)}
+                          className="select-box"
+                          disabled={addingExpense}
+                        >
+                          {activeGroup.members.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Stretch Goal: Custom split selector */}
+                      <div className="stretch-box">
+                        <div className="stretch-header">
+                          <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                            Who Shares This?
+                          </span>
+                          <span className="stretch-badge">Custom Split</span>
+                        </div>
+                        <div className="split-checkboxes">
+                          {activeGroup.members.map((p) => {
+                            const isSelected = sharedBy.includes(p);
+                            return (
+                              <span
+                                key={p}
+                                onClick={() => {
+                                  setCustomSplit(true);
+                                  toggleSplitter(p);
+                                }}
+                                className={`split-chip ${isSelected ? 'selected' : ''}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  readOnly
+                                  style={{ pointerEvents: 'none' }}
+                                />
+                                {p}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSharedBy(activeGroup.members);
+                              setCustomSplit(false);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--primary)',
+                              fontSize: '0.72rem',
+                              cursor: 'pointer',
+                              fontWeight: 700,
+                            }}
+                          >
+                            Reset to Everyone
+                          </button>
+                        </div>
+                      </div>
+
+                      {addExpenseError && (
+                        <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                          {addExpenseError}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={addingExpense}
+                        className="btn-primary"
+                        style={{ width: '100%' }}
+                      >
+                        <PlusCircle size={16} />
+                        {addingExpense ? 'Saving...' : 'Save Expense'}
+                      </button>
+                    </form>
+                  </section>
+                </div>
+
+                {/* RIGHT COLUMN: Tabbed Workspace (Settle Up, Balances, Expenses Table) */}
+                <div>
+                  {/* Tab Selector */}
+                  <div className="card" style={{ paddingBottom: '1.25rem' }}>
+                    <div className="tabs-header">
+                      <div className="tabs-list">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('all')}
+                          className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+                        >
+                          All Overview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('settle')}
+                          className={`tab-btn ${activeTab === 'settle' ? 'active' : ''}`}
+                        >
+                          Settle Up ({settlements?.payments?.length || 0})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('balances')}
+                          className={`tab-btn ${activeTab === 'balances' ? 'active' : ''}`}
+                        >
+                          Balances
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('expenses')}
+                          className={`tab-btn ${activeTab === 'expenses' ? 'active' : ''}`}
+                        >
+                          Expenses ({expenses.length})
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => fetchSettlements(activeGroup._id)}
+                        className="btn-secondary"
+                        style={{ padding: '0.32rem 0.65rem', marginBottom: '0.35rem' }}
+                        title="Recalculate settlements"
+                      >
+                        <RefreshCw size={12} className={settlementsLoading ? 'spin' : ''} />
+                        <span>Recalculate</span>
+                      </button>
+                    </div>
+
+                    {/* SECTION 1: SETTLE UP */}
+                    {(activeTab === 'all' || activeTab === 'settle') && (
+                      <div style={{ marginBottom: activeTab === 'all' ? '1.75rem' : 0 }}>
+                        <div className="card-title" style={{ marginBottom: '0.75rem' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Handshake size={18} color="var(--primary)" />
+                            Settle Up — Who Pays Whom
+                          </span>
+                        </div>
+
+                        {settlementsError && (
+                          <div className="alert-box">
+                            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                            <span>{settlementsError}</span>
+                          </div>
+                        )}
+
+                        {settlementsLoading && !settlements ? (
+                          <div className="empty-state" style={{ padding: '1.25rem' }}>
+                            Calculating who pays whom...
+                          </div>
+                        ) : !settlements || settlements.payments.length === 0 ? (
+                          <div className="all-settled-box">
+                            <CheckCircle2 size={28} color="var(--success)" />
+                            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>All settled!</div>
+                            <p style={{ fontSize: '0.84rem' }}>
+                              Everyone in <strong>{activeGroup.name}</strong> is even — nothing left
+                              to pay.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="settlement-list">
+                            {settlements.payments.every((p) => p.isPaid) && (
+                              <div className="all-settled-box" style={{ padding: '0.9rem 1rem' }}>
+                                <CheckCircle2 size={22} color="var(--success)" />
+                                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                                  All payments marked as paid — All settled!
+                                </div>
+                              </div>
+                            )}
+
+                            {settlements.payments.map((payment) => {
+                              const paymentKey = `${payment.from}::${payment.to}::${payment.amount}`;
+                              const isToggling = togglingPaymentKey === paymentKey;
+
+                              return (
+                                <div
+                                  key={paymentKey}
+                                  className={`settlement-row ${payment.isPaid ? 'is-paid' : ''}`}
+                                >
+                                  <div
+                                    className={`settlement-sentence ${
+                                      payment.isPaid ? 'paid-text' : ''
+                                    }`}
+                                  >
+                                    <strong>{payment.from}</strong> pays{' '}
+                                    <strong>{payment.to}</strong>{' '}
+                                    <span className="settlement-amount-pill">
+                                      ₹{formatAmount(payment.amount)}
+                                    </span>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    disabled={isToggling}
+                                    onClick={() => handleToggleMarkPaid(payment)}
+                                    className={`btn-mark-paid ${payment.isPaid ? 'paid' : ''}`}
+                                  >
+                                    <Check size={14} />
+                                    {isToggling
+                                      ? 'Updating...'
+                                      : payment.isPaid
+                                      ? 'Paid'
+                                      : 'Mark as paid'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* SECTION 2: BALANCES */}
+                    {(activeTab === 'all' || activeTab === 'balances') && (
+                      <div style={{ marginBottom: activeTab === 'all' ? '1.75rem' : 0 }}>
+                        <div className="card-title" style={{ marginBottom: '0.75rem' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Wallet size={18} color="var(--primary)" />
+                            Balance Breakdown
+                          </span>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                            Paid minus share
+                          </span>
+                        </div>
+
+                        <div className="balances-list">
+                          {balances.map((item) => {
+                            const isPositive = item.net >= 0.01;
+                            const isNegative = item.net <= -0.01;
+                            const isSettled = !isPositive && !isNegative;
+
+                            return (
+                              <div key={item.name} className="balance-item">
+                                <div className="balance-person">
+                                  <div className="person-avatar-lg">
+                                    {item.name.charAt(0).toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <div className="person-name">{item.name}</div>
+                                    <div className="person-paid-info">
+                                      Paid: <strong>₹{item.paid.toFixed(2)}</strong> • Share: ₹
+                                      {item.share.toFixed(2)}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="balance-status-badge">
+                                  {isPositive && (
+                                    <>
+                                      <span className="badge-tag owed">
+                                        <ArrowDownLeft size={12} style={{ marginRight: '3px' }} />
+                                        Is owed money
+                                      </span>
+                                      <span className="badge-amount positive">
+                                        +₹{item.net.toFixed(2)}
+                                      </span>
+                                    </>
+                                  )}
+
+                                  {isNegative && (
+                                    <>
+                                      <span className="badge-tag owes">
+                                        <ArrowUpRight size={12} style={{ marginRight: '3px' }} />
+                                        Owes money
+                                      </span>
+                                      <span className="badge-amount negative">
+                                        -₹{Math.abs(item.net).toFixed(2)}
+                                      </span>
+                                    </>
+                                  )}
+
+                                  {isSettled && (
+                                    <>
+                                      <span className="badge-tag settled">
+                                        <CheckCircle2 size={12} style={{ marginRight: '3px' }} />
+                                        Settled up
+                                      </span>
+                                      <span className="badge-amount neutral">₹0.00</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SECTION 3: EXPENSE HISTORY DATA TABLE */}
+                    {(activeTab === 'all' || activeTab === 'expenses') && (
+                      <div>
+                        <div className="card-title" style={{ marginBottom: '0.75rem' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Receipt size={18} color="var(--primary)" />
+                            Expense History ({filteredExpenses.length})
+                          </span>
+                        </div>
+
+                        {expensesLoading ? (
+                          <div className="empty-state">Loading expenses...</div>
+                        ) : filteredExpenses.length === 0 ? (
+                          <div className="empty-state">
+                            <div className="empty-state-icon">🧾</div>
+                            <p style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                              No expenses found
+                            </p>
+                            <p style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
+                              Add an expense using the form to calculate balances and settlements!
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="table-wrap">
+                            <table className="data-table">
+                              <thead>
+                                <tr>
+                                  <th>Description</th>
+                                  <th>Paid By</th>
+                                  <th className="hide-mobile">Split Among</th>
+                                  <th className="hide-mobile">Date</th>
+                                  <th>Amount</th>
+                                  <th style={{ textAlign: 'right' }}>Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {filteredExpenses.map((expense) => {
+                                  const formattedDate = expense.date
+                                    ? new Date(expense.date).toLocaleDateString(undefined, {
+                                        month: 'short',
+                                        day: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : 'Recently';
+
+                                  return (
+                                    <tr key={expense._id}>
+                                      <td>
+                                        <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                                          {expense.description}
+                                        </div>
+                                      </td>
+                                      <td>
+                                        <span className="meta-chip">{expense.paidBy}</span>
+                                      </td>
+                                      <td className="hide-mobile" style={{ fontSize: '0.78rem' }}>
+                                        {expense.sharedBy?.join(', ') || 'All'}
+                                      </td>
+                                      <td className="hide-mobile" style={{ whiteSpace: 'nowrap' }}>
+                                        <span
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            fontSize: '0.78rem',
+                                          }}
+                                        >
+                                          <Calendar size={12} />
+                                          {formattedDate}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <strong style={{ color: 'var(--text-main)' }}>
+                                          ₹{expense.amount.toFixed(2)}
+                                        </strong>
+                                      </td>
+                                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => startEditExpense(expense)}
+                                          className="btn-icon"
+                                          title="Edit expense (PUT)"
+                                          style={{ color: 'var(--primary)' }}
+                                        >
+                                          <Edit2 size={15} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteExpense(expense._id)}
+                                          className="btn-icon danger"
+                                          title="Delete expense"
+                                        >
+                                          <Trash2 size={15} />
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* MODALS */}
+      <EditExpenseModal
+        editingExpense={editingExpense}
+        activeGroup={activeGroup}
+        editDesc={editDesc}
+        setEditDesc={setEditDesc}
+        editAmount={editAmount}
+        setEditAmount={setEditAmount}
+        editPaidBy={editPaidBy}
+        setEditPaidBy={setEditPaidBy}
+        editError={editError}
+        savingEdit={savingEdit}
+        onClose={() => setEditingExpense(null)}
+        onSave={handleSaveEdit}
+      />
+
+      <EditGroupModal
+        editingGroup={editingGroup}
+        editGroupName={editGroupName}
+        setEditGroupName={setEditGroupName}
+        editGroupMembers={editGroupMembers}
+        setEditGroupMembers={setEditGroupMembers}
+        editGroupError={editGroupError}
+        savingGroup={savingGroup}
+        onClose={() => setEditingGroup(null)}
+        onSave={handleSaveGroupEdit}
+      />
     </div>
   );
 }
