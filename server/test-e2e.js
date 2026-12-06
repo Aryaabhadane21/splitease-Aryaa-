@@ -115,6 +115,52 @@ async function runEndToEndTest() {
   console.log('   ✅ Math verified: Total = ₹1,200, Share = ₹400');
   console.log('   ✅ Aman: +₹500 (Is owed), Riya: -₹100 (Owes), Karan: -₹400 (Owes)');
 
+  // Step 7b: Week 4 GET /api/groups/:id/settlements
+  console.log('\n7b. Testing Week 4 GET /api/groups/:id/settlements...');
+  const settleRes = await fetch(`${API}/groups/${group1._id}/settlements`, {
+    headers: { Authorization: `Bearer ${token1}` },
+  });
+  assert.strictEqual(settleRes.status, 200);
+  const settleData = await settleRes.json();
+  assert.strictEqual(settleData.total, 1200);
+  assert.strictEqual(settleData.sharePerPerson, 400);
+  assert.deepStrictEqual(
+    settleData.payments.map(({ from, to, amount }) => ({ from, to, amount })),
+    [
+      { from: 'Karan', to: 'Aman', amount: 400 },
+      { from: 'Riya', to: 'Aman', amount: 100 },
+    ]
+  );
+  console.log('   ✅ Settlements route returned exact payments: Karan -> Aman 400, Riya -> Aman 100');
+
+  // Step 7c: Account 2 probing Account 1's settlements -> 404
+  const probeSettleRes = await fetch(`${API}/groups/${group1._id}/settlements`, {
+    headers: { Authorization: `Bearer ${token2}` },
+  });
+  assert.strictEqual(probeSettleRes.status, 404);
+  console.log('   ✅ Account 2 probing settlements received 404 Not Found');
+
+  // Step 7d: Stretch Goal Mark as Paid toggle
+  const markPaidRes = await fetch(`${API}/groups/${group1._id}/settlements/mark-paid`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token1}`,
+    },
+    body: JSON.stringify({ from: 'Karan', to: 'Aman', amount: 400 }),
+  });
+  assert.strictEqual(markPaidRes.status, 200);
+  const markPaidData = await markPaidRes.json();
+  assert.strictEqual(markPaidData.isPaid, true);
+
+  const settleAfterPaid = await (
+    await fetch(`${API}/groups/${group1._id}/settlements`, {
+      headers: { Authorization: `Bearer ${token1}` },
+    })
+  ).json();
+  assert.strictEqual(settleAfterPaid.payments[0].isPaid, true);
+  console.log('   ✅ Stretch Goal: Mark as paid persisted in database');
+
   // Step 8: Edit Expense (PUT)
   console.log('\n8. Testing Stretch Goal PUT (Edit Expense)...');
   const putRes = await fetch(`${API}/groups/${group1._id}/expenses/${expDinner._id}`, {

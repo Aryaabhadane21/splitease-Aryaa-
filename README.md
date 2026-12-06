@@ -1,35 +1,35 @@
-# SplitEasy - Full-Stack MERN Group Expense Sharing App
+# SplitEasy — Full-Stack MERN Group Expense Splitter
 
-Deployment Link: https://splitease-aryaa.vercel.app/
-
-SplitEasy is an expense-sharing application built for the **CodGen Virtual Internship Program (MERN Full Stack Track)**.
-
-* **Week 1:** React Frontend (Vite)
-* **Week 2:** Full-Stack MERN Integration (Node.js, Express, MongoDB Atlas, Mongoose)
-* **Week 3:** Secure Multi-User Authentication (JWT, bcryptjs) & Private Groups Isolation
+SplitEasy is a full-stack MERN application built for the **CodGen Virtual Internship Program (MERN Full Stack Track)**. It lets registered users create private groups, log shared expenses (with equal or custom splits), view real-time balances, and calculate the minimal set of **Settle Up** payments showing exactly who pays whom.
 
 ---
 
-## 🚀 What's New in Week 3
+## 🌐 Live Links
 
-1. **User Authentication & Authorization:**
-   * Registration & Login with **bcryptjs** (salt & hash, passwords never stored or returned in plain text).
-   * **JSON Web Tokens (JWT)** generated on login/register with 7-day expiration.
-   * `protect` middleware verifying `Authorization: Bearer <token>`.
-   * Unauthenticated requests strictly return **`401 Unauthorized`**.
+* **Live App (Vercel):** https://splitease-aryaa.vercel.app
+* **Backend Health Check (Render):** https://splitease-aryaa.onrender.com/api/health
 
-2. **Private Groups Architecture:**
-   * Replaced the global person collection with a flexible **`Group`** model (`name`, `owner`, `members: [String]`, 2 to 6 members).
-   * Expenses are now nested under groups: `/api/groups/:id/expenses`.
-   * **Multi-Tenant Privacy:** Each user only sees their own groups.
-   * **Security Protection:** Probing another user's group ID returns **`404 Not Found`** so users cannot confirm whether private groups exist.
+> [!NOTE]
+> **Render Free Tier Cold Start:** The backend is hosted on Render's free plan, which spins down after inactivity. The very first request after a break may take **30–60 seconds** while the server wakes up.
 
-3. **Modern React Experience:**
-   * **Login & Registration Screens** with friendly validation messages and quick demo logins.
-   * **My Groups Dashboard:** View existing groups, create new groups with custom members, and delete groups.
-   * **Active Group Workspace:** Manage expenses, view real-time totals, per-person share, and balance breakdowns (`paid - share`).
-   * **Full CRUD with Edit Modal (PUT):** Edit descriptions, amounts, and payers in real-time.
-   * **Auto Logout:** Automatically clears session and redirects to login if the token expires or returns a 401.
+---
+
+## 📸 Screenshots (Add Before Final Submission)
+
+* Login / Register Screen: `<!-- Add screenshot image link here -->`
+* My Private Groups Dashboard: `<!-- Add screenshot image link here -->`
+* Group Expense & Settle Up View: `<!-- Add screenshot image link here -->`
+
+---
+
+## ✨ Features Across All 4 Weeks
+
+* **Authentication & Private Groups:** Register/Login with `bcryptjs` hashed passwords and 7-day JWT authentication (`Authorization: Bearer <token>`). Each user's groups are strictly isolated (accessing another user's group returns `404`).
+* **Expense Management:** Add, edit (`PUT`), and delete expenses inside a group with validation and formatted dates.
+* **Custom Splits (Stretch Goal):** Split expenses equally across the whole group or choose specific members (`sharedBy`).
+* **Smart Settle-Up Engine:** Pure function `calculateSettlements(members, expenses)` matches biggest debtors and creditors using greedy minimization (at most `N - 1` payments), rounded safely to 2 decimal places (`>= 0.01`).
+* **Mark as Paid (Stretch Goal):** Toggle individual settlement payments as paid/unpaid with persistence in MongoDB.
+* **Mobile-Friendly UI:** Responsive layout with loading indicators, inline error states, and automatic redirect to login on `401`.
 
 ---
 
@@ -37,122 +37,108 @@ SplitEasy is an expense-sharing application built for the **CodGen Virtual Inter
 
 ```text
 .
-├── client/                     # React (Vite) frontend
+├── client/                         # React (Vite) frontend
 │   ├── src/
-│   │   ├── App.jsx             # Auth screens, Group dashboard & Expense workspace
-│   │   ├── index.css           # Responsive styling
+│   │   ├── App.jsx                 # Auth, Groups, Expenses & Settle Up UI
+│   │   ├── index.css               # Responsive styles
 │   │   └── main.jsx
+│   ├── .env.example                # Frontend env template (VITE_API_URL)
 │   ├── package.json
-│   └── vite.config.js          # API proxy to Express backend (/api -> port 5001)
-├── server/                     # Express REST API backend
+│   └── vite.config.js
+├── server/                         # Express REST API backend
 │   ├── middleware/
-│   │   └── auth.js             # JWT bearer verification middleware
+│   │   └── auth.js                 # JWT verification middleware
 │   ├── models/
-│   │   ├── User.js             # User model with bcrypt password hashing
-│   │   ├── Group.js            # Group model (owner, 2-6 members)
-│   │   └── Expense.js          # Group-scoped expenses
+│   │   ├── User.js                 # User schema + bcrypt hashing
+│   │   ├── Group.js                # Group schema (owner, 2-6 members, settledPayments)
+│   │   └── Expense.js              # Group-scoped expense schema
 │   ├── routes/
-│   │   ├── auth.js             # Register, Login, Me
-│   │   └── groups.js           # Groups & nested expenses CRUD
-│   ├── .env.example            # Template including JWT_SECRET & MONGO_URI
+│   │   ├── auth.js                 # POST /register, POST /login, GET /me
+│   │   └── groups.js               # Groups, nested expenses & /settlements routes
+│   ├── utils/
+│   │   └── settlements.js          # Pure calculateSettlements() & balance helpers
+│   ├── tests/
+│   │   └── settlements.test.js     # Automated unit tests (node --test)
+│   ├── .env.example                # Backend env template (PORT, MONGO_URI, JWT_SECRET, CLIENT_URL)
 │   ├── package.json
-│   ├── server.js               # Express application entry point
-│   ├── test-week3-api.js       # Automated test suite for all Week 3 endpoints
-│   └── test-e2e.js             # Automated multi-tenant isolation & math test
-├── package.json                # Root convenience scripts
+│   └── server.js                   # Express app, CORS (CLIENT_URL), MongoDB connection
+├── package.json
 └── README.md
 ```
 
 ---
 
-## 🛠️ Getting Started
+## 🛠️ Running Locally
 
-### 1. Prerequisites
-* **Node.js** (v18+)
-* **MongoDB** (MongoDB Atlas or local MongoDB)
+### 1. Backend (`server/`)
+```bash
+cd server
+npm install
+cp .env.example .env
+# Edit server/.env with your MONGO_URI, JWT_SECRET, and CLIENT_URL=http://localhost:5173
+npm run dev
+```
+Runs at `http://localhost:5001`.
 
----
-
-### 2. Backend Setup (`server/`)
-
-1. Open a terminal in `server/`:
-   ```bash
-   cd server
-   npm install
-   ```
-
-2. Configure environment variables in `server/.env`:
-   ```env
-   PORT=5001
-   MONGO_URI=mongodb+srv://<username>:<password>@cluster0.example.mongodb.net/spliteasy?retryWrites=true&w=majority
-   JWT_SECRET=your_super_secret_jwt_key
-   ```
-   *(For local MongoDB: `mongodb://127.0.0.1:27017/spliteasy`)*
-
-3. Start the server:
-   ```bash
-   npm run dev
-   ```
-   Server will run on **`http://localhost:5001`**.
+### 2. Frontend (`client/`)
+```bash
+cd client
+npm install
+# Optional: cp .env.example .env (Vite proxy handles /api -> localhost:5001 automatically in dev)
+npm run dev
+```
+Open `http://localhost:5173` in your browser.
 
 ---
 
-### 3. Frontend Setup (`client/`)
+## 🧪 Automated Tests
 
-1. Open a second terminal in `client/`:
-   ```bash
-   cd client
-   npm install
-   ```
-
-2. Start the Vite development server:
-   ```bash
-   npm run dev
-   ```
-   Open **`http://localhost:5173`** in your browser.
-
----
-
-## 📡 Week 3 REST API Reference
-
-All protected endpoints require the header:
-```http
-Authorization: Bearer <your_jwt_token>
+### Unit Tests for `calculateSettlements` (Node built-in test runner)
+Tests 3-person split, 4-person split, already-even balances, empty expenses, floating-point rounding, and custom splits:
+```bash
+cd server
+npm test
 ```
 
-### 🔐 Authentication (`/api/auth`)
-
-| Method | Endpoint | Auth | Description | Status Code |
-| :--- | :--- | :---: | :--- | :--- |
-| **POST** | `/api/auth/register` | No | Register new user `{ name, email, password }` | `201 Created` |
-| **POST** | `/api/auth/login` | No | Log in `{ email, password }` | `200 OK` |
-| **GET** | `/api/auth/me` | **Yes** | Return currently logged-in user profile | `200 OK` |
-
----
-
-### 👥 Groups & Nested Expenses (`/api/groups`)
-
-| Method | Endpoint | Auth | Description | Status Code |
-| :--- | :--- | :---: | :--- | :--- |
-| **GET** | `/api/groups` | **Yes** | List only logged-in user's groups | `200 OK` |
-| **POST** | `/api/groups` | **Yes** | Create a group `{ name, members }` (2-6 members) | `201 Created` |
-| **DELETE** | `/api/groups/:id` | **Yes** | Delete group and all its expenses | `200 OK` |
-| **GET** | `/api/groups/:id/expenses` | **Yes** | List expenses for that group (newest first) | `200 OK` |
-| **POST** | `/api/groups/:id/expenses` | **Yes** | Add an expense to group (`paidBy` must be a member) | `201 Created` |
-| **PUT** | `/api/groups/:id/expenses/:expenseId` | **Yes** | Edit an expense *(Stretch Goal)* | `200 OK` |
-| **DELETE** | `/api/groups/:id/expenses/:expenseId` | **Yes** | Delete an expense | `200 OK` |
-
----
-
-## 🧪 Automated Testing
-
-To run the full multi-user isolation and security test suite:
+### Live API & Multi-Tenant Isolation Tests
+With `server` running on port `5001`:
 ```bash
-# Make sure server is running, then run:
 node server/test-week3-api.js
-```
-
-Or run the complete end-to-end math and tenant verification:
-```bash
 node server/test-e2e.js
 ```
+
+---
+
+## 📡 API Reference
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :---: | :--- |
+| `GET` | `/api/health` | No | Server & database health check |
+| `POST` | `/api/auth/register` | No | Register `{ name, email, password }` |
+| `POST` | `/api/auth/login` | No | Login `{ email, password }` |
+| `GET` | `/api/auth/me` | Yes | Get logged-in user profile |
+| `GET` | `/api/groups` | Yes | List logged-in user's groups |
+| `POST` | `/api/groups` | Yes | Create group `{ name, members }` |
+| `DELETE` | `/api/groups/:id` | Yes | Delete group and its expenses |
+| `GET` | `/api/groups/:id/expenses` | Yes | List group expenses (newest first) |
+| `POST` | `/api/groups/:id/expenses` | Yes | Add expense `{ description, amount, paidBy, sharedBy? }` |
+| `PUT` | `/api/groups/:id/expenses/:expenseId` | Yes | Edit an expense |
+| `DELETE` | `/api/groups/:id/expenses/:expenseId` | Yes | Delete an expense |
+| `GET` | `/api/groups/:id/settlements` | Yes | Get `total`, `sharePerPerson`, `balances`, and `payments` |
+| `POST` | `/api/groups/:id/settlements/mark-paid` | Yes | Toggle "Mark as paid" status for a payment |
+
+---
+
+## 🚀 Deploying to Render & Vercel
+
+1. **MongoDB Atlas:** Under **Network Access**, allow access from anywhere (`0.0.0.0/0`).
+2. **Backend on Render:**
+   * Create a **Web Service** pointing to your repo with **Root Directory** = `server`.
+   * **Build Command:** `npm install`
+   * **Start Command:** `npm start`
+   * **Environment Variables:** `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (set after deploying Vercel).
+   * Verify `https://your-backend.onrender.com/api/health`.
+3. **Frontend on Vercel:**
+   * Import your repo with **Root Directory** = `client`.
+   * **Environment Variable:** `VITE_API_URL` = your Render backend URL (no trailing slash). Redeploy if changed.
+   * Copy your Vercel URL (no trailing slash) into `CLIENT_URL` on Render so CORS allows your frontend.

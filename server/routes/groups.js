@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Group from '../models/Group.js';
 import Expense from '../models/Expense.js';
 import { protect } from '../middleware/auth.js';
+import { calculateSettlementSummary, roundToTwo } from '../utils/settlements.js';
 
 const router = express.Router();
 
@@ -201,6 +202,11 @@ router.post('/:id/expenses', async (req, res) => {
       date: date ? new Date(date) : new Date(),
     });
 
+    if (group.settledPayments?.length) {
+      group.settledPayments = [];
+      await group.save();
+    }
+
     res.status(201).json(newExpense);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -266,6 +272,12 @@ router.put('/:id/expenses/:expenseId', async (req, res) => {
     }
 
     const updated = await expense.save();
+
+    if (group.settledPayments?.length) {
+      group.settledPayments = [];
+      await group.save();
+    }
+
     res.status(200).json(updated);
   } catch (error) {
     res.status(400).json({ error: error.message });
@@ -290,9 +302,103 @@ router.delete('/:id/expenses/:expenseId', async (req, res) => {
       return res.status(404).json({ error: 'Expense not found' });
     }
 
+    if (group.settledPayments?.length) {
+      group.settledPayments = [];
+      await group.save();
+    }
+
     res.status(200).json({ message: 'Expense deleted successfully', deletedExpense: expense });
   } catch (error) {
     res.status(500).json({ error: 'Failed to delete expense: ' + error.message });
+  }
+});
+
+// --- SETTLEMENTS FOR A GROUP ---
+
+// GET /api/groups/:id/settlements - Compute group total, sharePerPerson, balances, and payments
+router.get('/:id/settlements', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ error: 'Group not found' });
+    }
+
+    const group = await Group.findOne({ _id: id, owner: req.user._id });
+    if (!group) {
+      return res.status(404).json({ error: 'Group not found' });
+    }
+
+    const expenses = await Expense.find({ group: group._id });
+    const summary = calculateSettlementSummary(group.members, expenses);
+
+    const paidSet = new Set(
+      (group.settledPayments || []).map(
+        (sp) => `${sp.from}::${sp.to}::${roundToTwo(sp.amount)}`
+      )
+    );
+
+    const paymentsWithStatus = summary.payments.map((p) => ({
+      ...p,
+      isPaid: paidSet.has(`${p.from}::${p.to}::${roundToTwo(p.amount)}`),
+    }));
+
+    res.status(200).json({
+      total: summary.total,
+      sharePerPerson: summary.sharePerPerson,
+      balances: summary.balances,
+      payments: paymentsWithStatus,
+    });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to compute settlements: ' + error.message });
+  }
+});
+
+// POST /api/groups/:id/settlements/mark-paid - Stretch goal: toggle "Mark as paid" for a payment
+router.post('/:id/settlements/mark-paid', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ error: 'Group not found' });
+    }
+
+    const group = await Group.findOne({ _id: id, owner: req.user._id });
+    if (!group) {
+      return res.status(404).json({ error: 'Group not found' });
+    }
+
+    const { from, to, amount } = req.body;
+    const roundedAmount = roundToTwo(amount);
+
+    if (!from || !to || isNaN(roundedAmount) || roundedAmount < 0.01) {
+      return res.status(400).json({ error: 'Valid from, to, and positive amount are required' });
+    }
+
+    const existingIdx = (group.settledPayments || []).findIndex(
+      (sp) =>
+        sp.from === from &&
+        sp.to === to &&
+        roundToTwo(sp.amount) === roundedAmount
+    );
+
+    let isPaid = false;
+    if (existingIdx >= 0) {
+      group.settledPayments.splice(existingIdx, 1);
+      isPaid = false;
+    } else {
+      group.settledPayments.push({ from, to, amount: roundedAmount });
+      isPaid = true;
+    }
+
+    await group.save();
+
+    res.status(200).json({
+      from,
+      to,
+      amount: roundedAmount,
+      isPaid,
+    });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to update settlement status: ' + error.message });
   }
 });
 

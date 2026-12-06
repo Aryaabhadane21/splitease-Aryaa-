@@ -22,6 +22,17 @@ const groupSchema = new mongoose.Schema(
         message: 'A group must have between 2 and 6 members',
       },
     },
+    settledPayments: {
+      type: [
+        {
+          from: { type: String, required: true },
+          to: { type: String, required: true },
+          amount: { type: Number, required: true },
+          paidAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,
