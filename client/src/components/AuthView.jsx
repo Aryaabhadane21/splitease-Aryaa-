@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, AlertCircle, Sun, Moon } from 'lucide-react';
+import { Wallet, AlertCircle, Sun, Moon } from 'lucide-react';
 
 export default function AuthView({
   themeMode,
@@ -35,15 +35,15 @@ export default function AuthView({
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         <div
           className="logo-icon"
-          style={{ margin: '0 auto 0.85rem', width: '54px', height: '54px', borderRadius: '15px' }}
+          style={{ margin: '0 auto 0.85rem', width: '48px', height: '48px', borderRadius: '12px' }}
         >
-          <Sparkles size={28} />
+          <Wallet size={24} />
         </div>
-        <h1 style={{ fontSize: '1.9rem', fontWeight: 800, letterSpacing: '-0.03em' }}>
-          SplitEasy <span className="ai-badge" style={{ verticalAlign: 'middle' }}>AI</span>
+        <h1 style={{ fontSize: '1.75rem', fontWeight: 700, letterSpacing: '-0.025em' }}>
+          SplitEasy
         </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.2rem' }}>
-          Private group expenses &amp; smart settle-up engine
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '0.2rem' }}>
+          Private group expenses &amp; settlement ledger
         </p>
       </div>
 
@@ -81,7 +81,7 @@ export default function AuthView({
 
         {authError && (
           <div className="alert-box">
-            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+            <AlertCircle size={16} color="var(--primary)" style={{ flexShrink: 0 }} />
             <div>{authError}</div>
           </div>
         )}
@@ -130,7 +130,7 @@ export default function AuthView({
             type="submit"
             disabled={authLoading}
             className="btn-primary"
-            style={{ width: '100%', padding: '0.78rem', fontSize: '0.95rem' }}
+            style={{ width: '100%', padding: '0.75rem', fontSize: '0.92rem' }}
           >
             {authLoading
               ? 'Please wait...'

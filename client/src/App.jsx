@@ -8,7 +8,6 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   CheckCircle2,
-  Sparkles,
   LogOut,
   AlertCircle,
   Edit2,
@@ -27,6 +26,11 @@ import {
   LayoutDashboard,
   Copy,
   Settings2,
+  Compass,
+  Building2,
+  Home,
+  Wine,
+  FileText,
 } from 'lucide-react';
 import AuthView from './components/AuthView.jsx';
 import { EditExpenseModal, EditGroupModal } from './components/Modals.jsx';
@@ -36,33 +40,34 @@ const rawApiUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
 const API_BASE = rawApiUrl ? `${rawApiUrl}/api` : '/api';
 
 const GROUP_THEMES = [
-  { id: 'trip', label: 'Goa Trip', icon: '🏖️', glow: 'glow-cyan' },
-  { id: 'hostel', label: 'Hostel Room', icon: '🏢', glow: 'glow-pink' },
-  { id: 'rent', label: 'Flat Rent & Bills', icon: '🏠', glow: 'glow-amber' },
-  { id: 'party', label: 'Weekend Party', icon: '🎉', glow: 'glow-emerald' },
+  { id: 'trip', label: 'Goa Trip', Icon: Compass },
+  { id: 'hostel', label: 'Hostel Room', Icon: Building2 },
+  { id: 'rent', label: 'Flat Rent & Bills', Icon: Home },
+  { id: 'party', label: 'Weekend Party', Icon: Wine },
 ];
 
-function getGroupVisual(groupName = '', idx = 0) {
+function getGroupMeta(groupName = '') {
   const lower = groupName.toLowerCase();
   if (lower.includes('goa') || lower.includes('trip') || lower.includes('travel')) {
-    return { icon: '🏖️', glow: 'glow-cyan', tag: 'Trip' };
+    return { Icon: Compass, tag: 'Trip' };
   }
   if (lower.includes('hostel') || lower.includes('room')) {
-    return { icon: '🏢', glow: 'glow-pink', tag: 'Hostel' };
+    return { Icon: Building2, tag: 'Hostel' };
   }
   if (lower.includes('rent') || lower.includes('flat') || lower.includes('bill')) {
-    return { icon: '🏠', glow: 'glow-amber', tag: 'Bills' };
+    return { Icon: Home, tag: 'Bills' };
   }
   if (lower.includes('party') || lower.includes('weekend') || lower.includes('dinner')) {
-    return { icon: '🎉', glow: 'glow-emerald', tag: 'Party' };
+    return { Icon: Wine, tag: 'Party' };
   }
-  const glows = ['glow-cyan', 'glow-pink', 'glow-amber', 'glow-emerald'];
-  return { icon: '💠', glow: glows[idx % glows.length], tag: 'Group' };
+  return { Icon: Layers, tag: 'Group' };
 }
 
 export default function App() {
   // --- DARK / LIGHT THEME STATE (Dark Mode default) ---
-  const [themeMode, setThemeMode] = useState(() => localStorage.getItem('spliteasy_theme') || 'dark');
+  const [themeMode, setThemeMode] = useState(
+    () => localStorage.getItem('spliteasy_theme') || 'dark'
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
@@ -298,9 +303,9 @@ export default function App() {
   // --- 3. CREATE, EDIT & DELETE GROUP ---
   const handleSelectThemePreset = (preset) => {
     setSelectedThemeId(preset.id);
-    const themeNames = GROUP_THEMES.map((t) => `${t.label} ${t.icon}`);
+    const themeNames = GROUP_THEMES.map((t) => t.label);
     if (!newGroupName.trim() || themeNames.includes(newGroupName.trim())) {
-      setNewGroupName(`${preset.label} ${preset.icon}`);
+      setNewGroupName(preset.label);
     }
   };
 
@@ -517,7 +522,7 @@ export default function App() {
       const res = await authFetch(`${API_BASE}/groups`, {
         method: 'POST',
         body: JSON.stringify({
-          name: 'Goa Vacation 🏖️',
+          name: 'Goa Vacation',
           members: ['Aman', 'Riya', 'Karan'],
         }),
       });
@@ -718,7 +723,7 @@ export default function App() {
     }
   };
 
-  // --- 6. DERIVED BALANCES, FILTERS & AI INSIGHTS ---
+  // --- 6. DERIVED BALANCES, FILTERS & INSIGHT SUMMARY ---
   const { totalSpent, equalShare, balances } = useMemo(() => {
     if (settlements && Array.isArray(settlements.balances)) {
       return {
@@ -799,17 +804,17 @@ export default function App() {
     return settlements.payments.filter((p) => !p.isPaid).length;
   }, [settlements]);
 
-  const aiInsightSummary = useMemo(() => {
+  const insightSummary = useMemo(() => {
     if (!activeGroup) return '';
     if (expenses.length === 0) {
-      return `Add your first expense in ${activeGroup.name} and SplitEasy AI will compute per-member balances and the minimal settlement plan automatically.`;
+      return `Add your first expense in ${activeGroup.name} to compute per-member balances and the minimal settlement plan.`;
     }
     const topCreditor = [...balances].sort((a, b) => b.net - a.net)[0];
     const totalPayments = settlements?.payments?.length || 0;
     if (totalPayments === 0) {
-      return `Everyone in ${activeGroup.name} is completely even across ₹${formatAmount(
+      return `Everyone in ${activeGroup.name} is balanced across ₹${formatAmount(
         totalSpent
-      )} spent — zero transfers required.`;
+      )} spent — no transfers required.`;
     }
     return `Total spend is ₹${formatAmount(totalSpent)} (₹${formatAmount(
       equalShare
@@ -817,7 +822,7 @@ export default function App() {
       topCreditor && topCreditor.net > 0
         ? `${topCreditor.name} is owed the most (+₹${formatAmount(topCreditor.net)}). `
         : ''
-    }Optimal Settle Up needs just ${totalPayments} transfer${totalPayments > 1 ? 's' : ''}.`;
+    }Settlement requires ${totalPayments} transfer${totalPayments > 1 ? 's' : ''}.`;
   }, [activeGroup, expenses.length, balances, settlements, totalSpent, equalShare]);
 
   const handleCopySummary = async () => {
@@ -839,7 +844,7 @@ export default function App() {
       setCopiedSummary(true);
       setTimeout(() => setCopiedSummary(false), 2000);
     } catch {
-      // Clipboard blocked in some browsers; fail silently
+      // Clipboard unavailable
     }
   };
 
@@ -848,7 +853,7 @@ export default function App() {
     return (
       <div className="auth-page">
         <div style={{ textAlign: 'center' }}>
-          <RefreshCw size={30} className="spin" color="var(--primary)" />
+          <RefreshCw size={28} className="spin" color="var(--primary)" />
           <p style={{ marginTop: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             Verifying your SplitEasy session...
           </p>
@@ -880,7 +885,9 @@ export default function App() {
     );
   }
 
-  // --- VIEW 2: AUTHENTICATED AI DASHBOARD SHELL ---
+  const ActiveGroupIcon = activeGroup ? getGroupMeta(activeGroup.name).Icon : Layers;
+
+  // --- VIEW 2: AUTHENTICATED MATTE CARBON & CHAMPAGNE DASHBOARD ---
   return (
     <div className="app-shell">
       {/* Mobile Sidebar Backdrop */}
@@ -895,11 +902,9 @@ export default function App() {
           <div className="sidebar-brand">
             <div className="brand-left">
               <div className="logo-icon">
-                <Sparkles size={20} />
+                <Wallet size={19} />
               </div>
-              <div className="logo-title">
-                SplitEasy <span className="ai-badge">AI</span>
-              </div>
+              <div className="logo-title">SplitEasy</div>
             </div>
             <button
               type="button"
@@ -1002,7 +1007,7 @@ export default function App() {
               className="nav-item"
             >
               <span className="nav-item-left">
-                <Sparkles size={17} />
+                <PlusCircle size={17} color="var(--primary)" />
                 <span>{seedingSample ? 'Seeding Goa Trip...' : 'Quick Seed Goa Trip'}</span>
               </span>
             </button>
@@ -1014,7 +1019,7 @@ export default function App() {
               className="nav-item"
             >
               <span className="nav-item-left">
-                <Settings2 size={17} />
+                <Settings2 size={17} color={activeGroup ? 'var(--primary)' : 'currentColor'} />
                 <span>Edit Group / Members</span>
               </span>
             </button>
@@ -1037,9 +1042,9 @@ export default function App() {
             type="button"
             onClick={handleLogout}
             className="btn-secondary"
-            style={{ width: '100%', justifyContent: 'center', color: 'var(--danger)' }}
+            style={{ width: '100%', justifyContent: 'center' }}
           >
-            <LogOut size={15} />
+            <LogOut size={15} color="var(--primary)" />
             <span>Logout</span>
           </button>
         </div>
@@ -1082,7 +1087,11 @@ export default function App() {
               className="icon-pill-btn"
               title="Switch Dark / Light Mode"
             >
-              {themeMode === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              {themeMode === 'dark' ? (
+                <Sun size={15} color="var(--primary)" />
+              ) : (
+                <Moon size={15} color="var(--primary)" />
+              )}
               <span className="hide-mobile">{themeMode === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
 
@@ -1094,6 +1103,7 @@ export default function App() {
             >
               <RefreshCw
                 size={14}
+                color="var(--primary)"
                 className={groupsLoading || expensesLoading || settlementsLoading ? 'spin' : ''}
               />
               <span className="hide-mobile">Sync</span>
@@ -1122,14 +1132,14 @@ export default function App() {
                   disabled={seedingSample}
                   className="btn-primary"
                 >
-                  <Sparkles size={15} />
+                  <PlusCircle size={15} />
                   {seedingSample ? 'Creating Goa Vacation...' : 'Quick Seed "Goa Vacation"'}
                 </button>
               </div>
 
               {groupsError && (
                 <div className="alert-box">
-                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                  <AlertCircle size={18} color="var(--primary)" style={{ flexShrink: 0 }} />
                   <div style={{ flex: 1 }}>{groupsError}</div>
                   <button type="button" onClick={fetchGroups} className="btn-secondary">
                     Retry
@@ -1137,22 +1147,30 @@ export default function App() {
                 </div>
               )}
 
-              {/* Featured Group Glow Cards (Like "Current Openings") */}
+              {/* Featured Group Summary Cards */}
               {groups.length > 0 && (
-                <div className="glow-cards-grid">
-                  {filteredGroups.slice(0, 4).map((g, idx) => {
-                    const visual = getGroupVisual(g.name, idx);
+                <div className="summary-cards-grid">
+                  {filteredGroups.slice(0, 4).map((g) => {
+                    const { Icon, tag } = getGroupMeta(g.name);
                     return (
                       <div
                         key={g._id}
                         onClick={() => handleOpenGroup(g)}
-                        className={`glow-card clickable ${visual.glow}`}
+                        className="summary-card clickable"
                       >
-                        <div className="glow-card-top">
+                        <div className="summary-card-top">
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                            <div className="glow-card-icon-wrap">{visual.icon}</div>
+                            <div className="summary-card-icon-wrap">
+                              <Icon size={18} />
+                            </div>
                             <div>
-                              <div style={{ fontWeight: 800, fontSize: '0.98rem', color: 'var(--text-main)' }}>
+                              <div
+                                style={{
+                                  fontWeight: 700,
+                                  fontSize: '0.95rem',
+                                  color: 'var(--text-main)',
+                                }}
+                              >
                                 {g.name}
                               </div>
                               <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
@@ -1174,18 +1192,18 @@ export default function App() {
                           </button>
                         </div>
 
-                        <div className="glow-card-chips">
+                        <div className="summary-card-chips">
                           <span className="meta-chip">
-                            <Users size={11} /> {g.members.length} members
+                            <Users size={11} color="var(--primary)" /> {g.members.length} members
                           </span>
-                          <span className="meta-chip">{visual.tag}</span>
+                          <span className="meta-chip">{tag}</span>
                         </div>
 
-                        <div className="glow-card-bottom">
+                        <div className="summary-card-bottom">
                           <div>
                             <span className="kpi-number">{g.members.length}</span>{' '}
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                              splitters
+                              members
                             </span>
                           </div>
                           <span className="kpi-sub">Open &amp; Settle Up →</span>
@@ -1211,17 +1229,20 @@ export default function App() {
                   <div className="form-group">
                     <label className="form-label">Group Theme Preset</label>
                     <div className="theme-bar">
-                      {GROUP_THEMES.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => handleSelectThemePreset(t)}
-                          className={`theme-btn ${selectedThemeId === t.id ? 'active' : ''}`}
-                        >
-                          <span>{t.icon}</span>
-                          <span>{t.label}</span>
-                        </button>
-                      ))}
+                      {GROUP_THEMES.map((t) => {
+                        const ThemeIcon = t.Icon;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => handleSelectThemePreset(t)}
+                            className={`theme-btn ${selectedThemeId === t.id ? 'active' : ''}`}
+                          >
+                            <ThemeIcon size={13} color="var(--primary)" />
+                            <span>{t.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1283,7 +1304,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => handleRemoveMemberSlot(idx)}
-                                className="btn-icon danger"
+                                className="btn-icon"
                                 title="Remove member slot"
                               >
                                 <Trash2 size={15} />
@@ -1295,7 +1316,7 @@ export default function App() {
                     </div>
 
                     {createGroupError && (
-                      <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                      <p style={{ color: 'var(--primary)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
                         {createGroupError}
                       </p>
                     )}
@@ -1312,7 +1333,7 @@ export default function App() {
                   </form>
                 </section>
 
-                {/* All Groups Table */}
+                {/* All Groups Directory Table */}
                 <section className="card">
                   <div className="card-title">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -1331,10 +1352,10 @@ export default function App() {
                     </div>
                   ) : filteredGroups.length === 0 ? (
                     <div className="empty-state">
-                      <div className="empty-state-icon">📁</div>
+                      <Layers size={28} color="var(--primary)" style={{ marginBottom: '0.5rem' }} />
                       <p style={{ fontWeight: 700, color: 'var(--text-main)' }}>No groups found</p>
                       <p style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
-                        Create a group on the left or click Quick Seed "Goa Vacation"!
+                        Create a group on the left or click Quick Seed "Goa Vacation".
                       </p>
                     </div>
                   ) : (
@@ -1349,8 +1370,8 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredGroups.map((g, idx) => {
-                            const visual = getGroupVisual(g.name, idx);
+                          {filteredGroups.map((g) => {
+                            const { Icon } = getGroupMeta(g.name);
                             return (
                               <tr
                                 key={g._id}
@@ -1358,8 +1379,8 @@ export default function App() {
                                 onClick={() => handleOpenGroup(g)}
                               >
                                 <td>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                                    <span style={{ fontSize: '1.15rem' }}>{visual.icon}</span>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                    <Icon size={16} color="var(--primary)" />
                                     <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                                       {g.name}
                                     </span>
@@ -1389,7 +1410,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={(e) => handleDeleteGroup(g._id, e)}
-                                    className="btn-icon danger"
+                                    className="btn-icon"
                                     title="Delete group"
                                   >
                                     <Trash2 size={15} />
@@ -1400,9 +1421,8 @@ export default function App() {
                                       e.stopPropagation();
                                       handleOpenGroup(g);
                                     }}
-                                    className="btn-icon"
+                                    className="btn-icon accent"
                                     title="Open group"
-                                    style={{ color: 'var(--primary)' }}
                                   >
                                     <ArrowUpRight size={16} />
                                   </button>
@@ -1433,15 +1453,16 @@ export default function App() {
                     }}
                     className="btn-secondary"
                   >
-                    <ArrowLeft size={15} />
+                    <ArrowLeft size={15} color="var(--primary)" />
                     Back to Groups
                   </button>
-                  <div>
-                    <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>{getGroupVisual(activeGroup.name).icon}</span>
-                      <span>{activeGroup.name}</span>
-                    </h2>
-                  </div>
+                  <h2
+                    className="section-title"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                  >
+                    <ActiveGroupIcon size={20} color="var(--primary)" />
+                    <span>{activeGroup.name}</span>
+                  </h2>
                 </div>
 
                 <button
@@ -1449,14 +1470,14 @@ export default function App() {
                   onClick={(e) => openEditGroupModal(activeGroup, e)}
                   className="btn-secondary"
                 >
-                  <Settings2 size={14} />
+                  <Settings2 size={14} color="var(--primary)" />
                   Edit Group &amp; Members
                 </button>
               </div>
 
               {expenseError && (
                 <div className="alert-box">
-                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                  <AlertCircle size={18} color="var(--primary)" style={{ flexShrink: 0 }} />
                   <div style={{ flex: 1 }}>{expenseError}</div>
                   <button
                     type="button"
@@ -1468,13 +1489,13 @@ export default function App() {
                 </div>
               )}
 
-              {/* Top 3 Glow KPI Cards */}
-              <div className="glow-cards-grid">
-                <div className="glow-card glow-cyan">
-                  <div className="glow-card-top">
+              {/* Top 3 Matte Charcoal Summary Cards */}
+              <div className="summary-cards-grid">
+                <div className="summary-card">
+                  <div className="summary-card-top">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <div className="glow-card-icon-wrap">
-                        <Wallet size={18} color="#38bdf8" />
+                      <div className="summary-card-icon-wrap">
+                        <Wallet size={18} />
                       </div>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Group Spent</div>
@@ -1484,37 +1505,39 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <div className="glow-card-bottom">
+                  <div className="summary-card-bottom">
                     <div className="kpi-number">₹{formatAmount(totalSpent)}</div>
                     <span className="kpi-sub">{expenses.length} expenses</span>
                   </div>
                 </div>
 
-                <div className="glow-card glow-pink">
-                  <div className="glow-card-top">
+                <div className="summary-card">
+                  <div className="summary-card-top">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <div className="glow-card-icon-wrap">
-                        <Users size={18} color="#ec4899" />
+                      <div className="summary-card-icon-wrap">
+                        <Users size={18} />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Equal Share / Member</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                          Equal Share / Member
+                        </div>
                         <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                           Total divided by {activeGroup.members.length}
                         </div>
                       </div>
                     </div>
                   </div>
-                  <div className="glow-card-bottom">
+                  <div className="summary-card-bottom">
                     <div className="kpi-number">₹{formatAmount(equalShare)}</div>
                     <span className="kpi-sub">{activeGroup.members.length} members</span>
                   </div>
                 </div>
 
-                <div className="glow-card glow-emerald">
-                  <div className="glow-card-top">
+                <div className="summary-card">
+                  <div className="summary-card-top">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <div className="glow-card-icon-wrap">
-                        <Handshake size={18} color="#22c55e" />
+                      <div className="summary-card-icon-wrap">
+                        <Handshake size={18} />
                       </div>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Settle Up Status</div>
@@ -1524,30 +1547,34 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <div className="glow-card-bottom">
+                  <div className="summary-card-bottom">
                     <div className="kpi-number">
                       {settlements?.payments?.length ? pendingPaymentsCount : 0}
                     </div>
                     <span className="kpi-sub">
-                      {pendingPaymentsCount === 0 ? 'All settled!' : 'pending transfers'}
+                      {pendingPaymentsCount === 0 ? 'All settled' : 'pending transfers'}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* AI Smart Insights Strip */}
-              <div className="ai-insight-banner">
-                <div className="ai-insight-left">
-                  <div className="ai-sparkle-orb">
-                    <Sparkles size={17} />
+              {/* Group Summary / Insights Banner */}
+              <div className="insight-banner">
+                <div className="insight-left">
+                  <div className="insight-icon-box">
+                    <FileText size={17} />
                   </div>
-                  <div className="ai-insight-text">
-                    <strong>SplitEasy AI Summary:</strong> {aiInsightSummary}
+                  <div className="insight-text">
+                    <strong>SplitEasy Summary:</strong> {insightSummary}
                   </div>
                 </div>
                 <button type="button" onClick={handleCopySummary} className="btn-secondary">
-                  {copiedSummary ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
-                  <span>{copiedSummary ? 'Copied!' : 'Copy Summary'}</span>
+                  {copiedSummary ? (
+                    <Check size={14} color="var(--primary)" />
+                  ) : (
+                    <Copy size={14} color="var(--primary)" />
+                  )}
+                  <span>{copiedSummary ? 'Copied' : 'Copy Summary'}</span>
                 </button>
               </div>
 
@@ -1662,7 +1689,7 @@ export default function App() {
                                   type="checkbox"
                                   checked={isSelected}
                                   readOnly
-                                  style={{ pointerEvents: 'none' }}
+                                  style={{ pointerEvents: 'none', accentColor: '#c6a467' }}
                                 />
                                 {p}
                               </span>
@@ -1691,7 +1718,7 @@ export default function App() {
                       </div>
 
                       {addExpenseError && (
-                        <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+                        <p style={{ color: 'var(--primary)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
                           {addExpenseError}
                         </p>
                       )}
@@ -1709,9 +1736,8 @@ export default function App() {
                   </section>
                 </div>
 
-                {/* RIGHT COLUMN: Tabbed Workspace (Settle Up, Balances, Expenses Table) */}
+                {/* RIGHT COLUMN: Tabbed Workspace */}
                 <div>
-                  {/* Tab Selector */}
                   <div className="card" style={{ paddingBottom: '1.25rem' }}>
                     <div className="tabs-header">
                       <div className="tabs-list">
@@ -1752,7 +1778,11 @@ export default function App() {
                         style={{ padding: '0.32rem 0.65rem', marginBottom: '0.35rem' }}
                         title="Recalculate settlements"
                       >
-                        <RefreshCw size={12} className={settlementsLoading ? 'spin' : ''} />
+                        <RefreshCw
+                          size={12}
+                          color="var(--primary)"
+                          className={settlementsLoading ? 'spin' : ''}
+                        />
                         <span>Recalculate</span>
                       </button>
                     </div>
@@ -1769,7 +1799,7 @@ export default function App() {
 
                         {settlementsError && (
                           <div className="alert-box">
-                            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                            <AlertCircle size={16} color="var(--primary)" style={{ flexShrink: 0 }} />
                             <span>{settlementsError}</span>
                           </div>
                         )}
@@ -1780,9 +1810,9 @@ export default function App() {
                           </div>
                         ) : !settlements || settlements.payments.length === 0 ? (
                           <div className="all-settled-box">
-                            <CheckCircle2 size={28} color="var(--success)" />
-                            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>All settled!</div>
-                            <p style={{ fontSize: '0.84rem' }}>
+                            <CheckCircle2 size={26} color="var(--primary)" />
+                            <div style={{ fontWeight: 700, fontSize: '1.02rem' }}>All settled!</div>
+                            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                               Everyone in <strong>{activeGroup.name}</strong> is even — nothing left
                               to pay.
                             </p>
@@ -1791,7 +1821,7 @@ export default function App() {
                           <div className="settlement-list">
                             {settlements.payments.every((p) => p.isPaid) && (
                               <div className="all-settled-box" style={{ padding: '0.9rem 1rem' }}>
-                                <CheckCircle2 size={22} color="var(--success)" />
+                                <CheckCircle2 size={22} color="var(--primary)" />
                                 <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
                                   All payments marked as paid — All settled!
                                 </div>
@@ -1840,7 +1870,7 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* SECTION 2: BALANCES */}
+                    {/* SECTION 2: BALANCES (Restrained + / - palette) */}
                     {(activeTab === 'all' || activeTab === 'balances') && (
                       <div style={{ marginBottom: activeTab === 'all' ? '1.75rem' : 0 }}>
                         <div className="card-title" style={{ marginBottom: '0.75rem' }}>
@@ -1930,12 +1960,12 @@ export default function App() {
                           <div className="empty-state">Loading expenses...</div>
                         ) : filteredExpenses.length === 0 ? (
                           <div className="empty-state">
-                            <div className="empty-state-icon">🧾</div>
+                            <Receipt size={28} color="var(--primary)" style={{ marginBottom: '0.5rem' }} />
                             <p style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                               No expenses found
                             </p>
                             <p style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
-                              Add an expense using the form to calculate balances and settlements!
+                              Add an expense using the form to calculate balances and settlements.
                             </p>
                           </div>
                         ) : (
@@ -1984,7 +2014,7 @@ export default function App() {
                                             fontSize: '0.78rem',
                                           }}
                                         >
-                                          <Calendar size={12} />
+                                          <Calendar size={12} color="var(--primary)" />
                                           {formattedDate}
                                         </span>
                                       </td>
@@ -1997,16 +2027,15 @@ export default function App() {
                                         <button
                                           type="button"
                                           onClick={() => startEditExpense(expense)}
-                                          className="btn-icon"
+                                          className="btn-icon accent"
                                           title="Edit expense (PUT)"
-                                          style={{ color: 'var(--primary)' }}
                                         >
                                           <Edit2 size={15} />
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => handleDeleteExpense(expense._id)}
-                                          className="btn-icon danger"
+                                          className="btn-icon"
                                           title="Delete expense"
                                         >
                                           <Trash2 size={15} />

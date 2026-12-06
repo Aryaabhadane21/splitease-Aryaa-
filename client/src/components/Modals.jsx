@@ -28,7 +28,7 @@ export function EditExpenseModal({
             marginBottom: '1rem',
           }}
         >
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800 }}>Edit Expense</h3>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Edit Expense</h3>
           <button type="button" onClick={onClose} className="btn-icon" aria-label="Close modal">
             <X size={18} />
           </button>
@@ -75,7 +75,7 @@ export function EditExpenseModal({
           </div>
 
           {editError && (
-            <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+            <p style={{ color: 'var(--primary)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
               {editError}
             </p>
           )}
@@ -137,7 +137,7 @@ export function EditGroupModal({
             marginBottom: '1rem',
           }}
         >
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800 }}>Edit Group &amp; Members</h3>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Edit Group &amp; Members</h3>
           <button type="button" onClick={onClose} className="btn-icon" aria-label="Close modal">
             <X size={18} />
           </button>
@@ -203,7 +203,7 @@ export function EditGroupModal({
                     <button
                       type="button"
                       onClick={() => handleRemoveSlot(idx)}
-                      className="btn-icon danger"
+                      className="btn-icon"
                       title="Remove member"
                     >
                       <Trash2 size={15} />
@@ -215,7 +215,7 @@ export function EditGroupModal({
           </div>
 
           {editGroupError && (
-            <p style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
+            <p style={{ color: 'var(--primary)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
               {editGroupError}
             </p>
           )}
